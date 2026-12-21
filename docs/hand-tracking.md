@@ -821,3 +821,15 @@ Extraction errors still fail the unit. A conversion failure preserves the
 previous files and leaves the stamp empty so the next start retries.
 Reboot always needs one generation. The repeated-start path was tested in
 temporary headset jobs with the live tracking directory read-only.
+
+## 2026-12-21: release the little-core clock floor while idle
+
+With automatic hand tracking active, q1handsd kept CPUs 0–3 at a minimum of 1900.8 MHz even
+after Monado marked the headset unworn and the panels off. With both markers present, let
+the governor choose the frequency. Check each sample so either marker disappearing restores
+the normal hand tracking policy. Continue checking the frequency cap once a second.
+
+Same boot, hands active and panels off, three five-second samples per version. The minimum
+fell to 300 MHz and total CPU utilization rose from 36–37% to 40%. A separate six-second
+sample of policy0 time_in_state averaged 1126 MHz after the change. This measures clock
+residency. Battery life and worn latency need separate measurements.

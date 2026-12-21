@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include "q1hands_shm.h"
+#include "q1hands_floor.h"
 #include "../steamvr-quest1/handviz_shm.h"
 
 /* ---- bionic process start (crtbegin_dynamic without the NDK), as in q1trackd.c ---- */
@@ -679,6 +680,7 @@ static int do_serve(double hz)
 	int64_t next = now_ns(), last_policy = 0, last_switch = 0, last_log = 0;
 	int policy = 0, use_ctl = 0;
 	uint32_t last_status[2] = {~0u, ~0u}, last_tracked[2] = {2, 2};
+	int floor_on = 0;
 	int64_t last_sample[2] = {0, 0};
 	int new_samples[2] = {0, 0};
 	static struct q1hands_shm w; /* built here, copied under the seqlock */
@@ -694,8 +696,14 @@ static int do_serve(double hz)
 		}
 		get_head(t, &w);
 		get_hands(&w);
-		if (t == last_policy) /* once a second: the cap may have changed */
-			little_floor(w.hands_enabled != 0);
+		/* Restore on the first hands sample after wake. Keep the once-a-second cap check. */
+		int unworn = w.hands_enabled && access("/tmp/quest1-unworn", F_OK) == 0;
+		int want_floor = hands_need_floor(w.hands_enabled, unworn,
+		                                  unworn && access("/tmp/quest1-panels-off", F_OK) == 0);
+		if (want_floor != floor_on || t == last_policy) {
+			little_floor(want_floor);
+			floor_on = want_floor;
+		}
 		w.mode = w.hands_enabled ? Q1HANDS_MODE_HANDS : Q1HANDS_MODE_CONTROLLERS;
 		int use[2];
 		get_controllers(&w, t, use);
