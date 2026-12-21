@@ -341,3 +341,35 @@ transitions on the old and new selection. In four sets of three moves (400, 80, 
 CSS duration), the median sum of event dispatch and waiting for the running transitions to
 finish was 488 ms at 400 and 191 ms at 80. This measures browser animation completion. It
 excludes the gap between the two CDP commands and the time from the last paint to scanout.
+
+## 2026-12-21: popup lifetime and Library title timing
+
+Each open of the VR quick settings menu builds a new array of tabs. The injector held
+every array for teardown, including each tab's React elements. In a Quest 1 session the
+count rose from 13 to 18 during five open/close cycles. `Q1QAMMenu` now registers the
+array while mounted and removes its own entry and reference on cleanup. It only asks
+React for a second render if the selected tab was missing before the insertion, as can
+happen when restoring the Quest tab. At most one retry per mount.
+
+On the headset the array count was one during each of five opens and zero after every
+close. The five Steam tabs and the Quest tab were present on each open. Selected the
+Quest tab via the popup's pointer input, closed and reopened the popup, verified that it
+restored the Quest tab, then returned to the previous Steam tab. No setting was changed.
+In the two sets of five trials the median from just before a synthetic click to the
+second animation callback after the popup content appeared was 792 ms before and 796 ms
+after a Steam web UI reload. The change fixes retention. Those timings show no clear
+speedup in menu opening. The host test also exercises the built-in tab with key 0, a
+regenerated array, teardown and an unrelated tab using the same key.
+
+Pointer movement onto a Library tile also reveals the title below its row. This has its
+own transform and opacity transition, 500 ms after a 140 ms delay. The main view's
+stylesheet scanner now checks the hidden geometry and the paired focus/hover rule
+before setting an 80 ms transition with no delay. Other rows and their children keep
+Steam's own styles. The five matching rows on the Quest all had the new computed timings.
+
+Tested with the panels on at minimum brightness, moving from outside the tiles onto one
+of two visible tiles. Four pairs in order original, short, short, original. From the CDP
+pointer command to the title opacity transitions finishing, the original took 848, 720,
+748 and 719 ms, the shorter one 205, 164, 148 and 170 ms. In every case one title finished
+fully opaque. These are browser timings, not scanout measurements. Shortening the title
+did not consistently improve quick settings timing in a separate six-click check.

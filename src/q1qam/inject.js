@@ -321,14 +321,14 @@
     // React's fibers (what Decky does for its patch of an already rendered tree): the button's function by a wrapper
     // that retypes the Ye element it returns, and Ye itself on a menu already open. A re-scan (q1qamd calls rescan()
     // every 10 s) catches a button mounted later, e.g. after SteamVR restarted.
-    const findTabs = (n, d) => {
+    const findTabProps = (n, d) => {
       if (!n || typeof n !== 'object' || d > 14) return null;
-      if (Array.isArray(n)) { for (const c of n) { const r = findTabs(c, d + 1); if (r) return r; } return null; }
+      if (Array.isArray(n)) { for (const c of n) { const r = findTabProps(c, d + 1); if (r) return r; } return null; }
       if (n.props) {
-        if (Array.isArray(n.props.tabs)) return n.props.tabs;
-        return findTabs(n.props.children, d + 1);
+        if (Array.isArray(n.props.tabs)) return n.props;
+        return findTabProps(n.props.children, d + 1);
       }
-      if (n.children) return findTabs(n.children, d + 1); // a portal
+      if (n.children) return findTabProps(n.children, d + 1); // a portal
       return null;
     };
     // The menu's component: Ye when known; else the first function rendered whose source makes the menu's root element
@@ -347,21 +347,34 @@
       if (k) Ye = f;
       return k;
     };
+    const removeEntry = tabs => {
+      S.arrays.delete(tabs);
+      const i = tabs.indexOf(entry);
+      if (i >= 0) tabs.splice(i, 1);
+    };
     const W = function Q1QAMMenu(props) {
-      const [, bump] = React.useState(0);
+      const [retried, retry] = React.useState(false);
       const ret = Ye(props);
-      let added = false;
+      let tabs, needsRetry = false;
       try {
-        const tabs = findTabs(ret, 0);
-        if (tabs && !tabs.some((t) => t && t.key === KEY)) {
-          // the title as Steam's own tabs have it (their title component, a localised header): reuse their element's type
-          const own = tabs.find((t) => t && t.key !== KEY && t.title && t.title.props && t.title.props.locId);
+        const menu = findTabProps(ret, 0);
+        tabs = menu?.tabs;
+        if (tabs && !tabs.some(t => t && t.key === KEY)) {
+          // Steam reads the active tab before we add ours. A valid built-in tab is already ready.
+          needsRetry = !tabs.some(t => t && t.key === menu.activeTab);
+          const own = tabs.find(t => t?.title?.props?.locId);
           if (own && !entry.titled) { entry.title = jsx(own.title.type, { locId: 'Oculus Quest' }); entry.titled = true; }
-          tabs.push(entry); S.arrays.add(tabs); added = true; }
+          tabs.push(entry);
+        }
         if (!tabs) note('no tab list in the menu');
       } catch (e) { note('tab list:', e.message); }
-      // the active tab is read before the list is patched: if ours is the saved one, draw again with it in the list
-      React.useEffect(() => { if (added) bump((x) => x + 1); });
+      // Each popup mounts its own array of React elements. Only keep live ones for deinit.
+      React.useEffect(() => {
+        if (!tabs?.includes(entry)) return;
+        S.arrays.add(tabs);
+        if (needsRetry && !retried) retry(true);
+        return () => removeEntry(tabs);
+      }, [tabs]);
       return ret;
     };
     W.__q1qamMenu = true;
@@ -403,16 +416,17 @@
     // Use Steam's static focus outline from the first paint. The animated one
     // starts transparent and keeps redrawing the whole VR page after the pointer stops.
     // Match only the known tile rule. Hidden windows can skip animationstart.
-    let focusDoc, focusStyle;
+    let focusDoc, focusStyle, tileCSS, titleCSS;
     let seenSheets;
     const watchFocus = doc => {
       if (focusDoc !== doc) {
         focusStyle?.remove();
         focusStyle = undefined;
+        tileCSS = titleCSS = '';
         focusDoc = doc;
         seenSheets = new WeakSet();
       }
-      if (!doc || focusStyle?.isConnected) return;
+      if (!doc || (tileCSS && titleCSS && focusStyle?.isConnected)) return;
       for (const sheet of doc.styleSheets || []) {
         if (seenSheets.has(sheet)) continue;
         let rules;
@@ -421,21 +435,36 @@
         seenSheets.add(sheet);
         for (const rule of rules) {
           const sel = rule.selectorText;
-          if (!sel || !/^\.BasicUI \.[\w-]+\.Focusable:focus$/.test(sel)) continue;
+          if (!sel) continue;
           const s = rule.style;
+          // The title under a Library row starts moving 140 ms after hover.
+          // Require both its hidden style and Steam's matching reveal selector.
+          if (!titleCSS && /^\.[\w-]+$/.test(sel) && s.height === '52px' && s.paddingTop === '14px' &&
+              s.pointerEvents === 'none' && s.opacity === '0' && s.visibility === 'hidden' &&
+              s.transform === 'translateY(4px)' && s.transitionProperty === 'transform, opacity' &&
+              s.transitionDuration === '0.5s') {
+            const prefix = '.gpfocuswithin > ' + sel + ', :hover ~ ' + sel + ', ' + sel + '.';
+            const reveal = Array.from(rules).find(r => r.selectorText?.startsWith(prefix));
+            if (reveal?.style.transitionDelay === '0.14s' && reveal.style.opacity === '1' &&
+                reveal.style.visibility === 'visible' && reveal.style.transform === 'translateY(-4px)')
+              titleCSS = '.BasicUI ' + sel + ' { transition-delay: 0s !important; transition-duration: 80ms !important; }';
+          }
+          if (tileCSS || !/^\.BasicUI \.[\w-]+\.Focusable:focus$/.test(sel)) continue;
           if (s.outlineStyle !== 'solid' || s.outlineWidth !== '2px' ||
               s.animationIterationCount !== '1, 1, 20' || s.animationDuration !== '0.4s, 0.4s, 1.2s' ||
               s.animationDelay !== '0s, 0s, 0.4s') continue;
-          focusStyle = doc.createElement('style');
           // The pointer removes .Focusable. Shorten the tile's scale, filter and shadow
           // in both directions without changing the final appearance or its children.
           const tile = sel.slice(0, -'.Focusable:focus'.length);
-          focusStyle.textContent = sel + ' { animation: none !important; }' +
+          tileCSS = sel + ' { animation: none !important; }' +
             tile + ' { transition-duration: 80ms !important; }';
-          doc.head.append(focusStyle);
-          return;
         }
       }
+      const css = tileCSS + titleCSS;
+      if (!css || (focusStyle?.isConnected && focusStyle.textContent === css)) return;
+      if (!focusStyle) focusStyle = doc.createElement('style');
+      focusStyle.textContent = css;
+      if (!focusStyle.isConnected) doc.head.append(focusStyle);
     };
     S.rescan = () => {
       try { scanPan(); } catch (e) { restorePan(); }
@@ -602,7 +631,7 @@
       resumeBackground();
       for (const [m, orig] of S.memos) m.type = orig;
       for (const [fb, t] of S.swapped) { fb.type = t; if (fb.elementType === W) fb.elementType = t; }
-      for (const a of S.arrays) { const i = a.findIndex((t) => t && t.key === KEY); if (i >= 0) a.splice(i, 1); }
+      S.arrays.forEach(removeEntry);
     };
     const fibers = S.rescan();
     return 'found QAM: yes (' + found.how + '), memos ' + S.memos.length + ', menu ' + !!Ye + ', button ' + !!Button + ', led ui ' + haveLed + ', dialog button ' + !!DialogButton + ', swapped ' + fibers + (S.notes.length ? ', ' + S.notes.join('; ') : '');

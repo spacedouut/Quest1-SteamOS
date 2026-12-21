@@ -94,6 +94,45 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   await reload([QAM, LIB, DLG]);
   await reload([QAM, LIB, DLG], { getItem() { throw Error(); }, setItem() { throw Error(); } });
 
+  // Render the wrapped component through a synthetic popup fiber. Simulate React's
+  // state update, effect cleanup and a fresh tab array at every mount.
+  let effect, retries = 0, retried = false;
+  const menuReact = { ...React, useState: () => [retried, value => { retried = value; retries++; }],
+    useEffect: fn => { effect = fn; } };
+  const menuWindow = {};
+  function QuickMenu({ tabs, activeTab }) {
+    return { props: { id:"QuickAccess-Menu", children: [{ props: { tabs, activeTab } }] } };
+  }
+  const popupContents = { type: QuickMenu };
+  const fiber = { memoizedProps: { popupContents } };
+  await run(all, { [QAM]: {}, [LIB]: { ...libNs, R: () => menuReact }, [DLG]: dlgNs },
+    { window: menuWindow, document: { getElementById: () => ({ __reactContainerTest: fiber }) } });
+  const live = menuWindow.__q1qam.arrays;
+  const mount = (activeTab, tabs = [{ key: 0 }, { key: 4 }]) => {
+    effect = undefined;
+    popupContents.type({ tabs, activeTab });
+    const close = effect();
+    return { tabs, close };
+  };
+  for (let i = 0; i < 30; i++) {
+    const { tabs, close } = mount(i % 2 ? 4 : 0);
+    check(tabs.length === 3 && tabs[2].key === 100 && live.size === 1, 'one Quest entry while mounted');
+    close();
+    check(!live.size && tabs.length === 2, 'closed popup releases its tab list');
+  }
+  check(retries === 0, 'no second render on built-in tabs');
+  const saved = mount(100);
+  check(retries === 1, 'retry the saved Quest tab');
+  saved.close();
+  const again = mount(undefined);
+  check(retries === 1, 'a regenerated list cannot cause a render loop');
+  menuWindow.__q1qam.deinit();
+  check(!live.size && again.tabs.length === 2, 'teardown removes the live tab');
+  again.close();
+  const foreign = [{ key: 100 }];
+  mount(100, foreign);
+  check(!live.size && foreign.length === 1, 'leave an unrelated entry alone');
+
   // The main VR window has its own CSSAnimation class. Only its full-page background should stop.
   const frames = [{ offset: 0, backgroundPositionX: '0%', backgroundPositionY: '0%' },
     { offset: 1, backgroundPositionX: '100%', backgroundPositionY: '100%' }];
@@ -131,6 +170,20 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(injected?.textContent === tileRule.selectorText + ' { animation: none !important; }' +
     '.BasicUI .tile-1 { transition-duration: 80ms !important; }',
     'static focus outline and short pointer transitions on the same tile only');
+  const tileOnly = injected.textContent;
+  const title = { selectorText: '.row-name', style: { height: '52px', paddingTop: '14px', pointerEvents: 'none',
+    opacity: '0', visibility: 'hidden', transform: 'translateY(4px)', transitionProperty: 'transform, opacity',
+    transitionDuration: '0.5s' } };
+  const reveal = { selectorText: '.gpfocuswithin > .row-name, :hover ~ .row-name, .row-name.active',
+    style: { transitionDelay: '0.14s', opacity: '1', visibility: 'visible', transform: 'translateY(-4px)' } };
+  view.document.styleSheets.push({ cssRules: [title, { ...reveal, selectorText: '.other' }] });
+  q.rescan();
+  check(injected.textContent === tileOnly, 'a similar hidden element without the matching reveal rule is untouched');
+  view.document.styleSheets.push({ cssRules: [reveal, title] });
+  q.rescan();
+  check(injected.textContent === tileOnly +
+    '.BasicUI .row-name { transition-delay: 0s !important; transition-duration: 80ms !important; }',
+    'discover the title even when its stylesheet loads after the tile');
   q.deinit();
   check(!injected, 'remove the focus rule on reinjection');
   delete view.document.styleSheets;
