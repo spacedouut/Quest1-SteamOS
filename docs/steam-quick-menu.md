@@ -373,3 +373,26 @@ pointer command to the title opacity transitions finishing, the original took 84
 748 and 719 ms, the shorter one 205, 164, 148 and 170 ms. In every case one title finished
 fully opaque. These are browser timings, not scanout measurements. Shortening the title
 did not consistently improve quick settings timing in a separate six-click check.
+
+## 2026-12-21 — avoid uploading the quick menu for a tab colour pulse
+
+A 500 ms background colour animation on a tab caused repeated captures of the 450×1536
+popup. The injector applies a 1 ms animation duration to direct tab children of the
+quick menu tab list in VR bar popup windows. The final highlight, tab selection and slider
+transitions stay in Steam's control. The periodic rescan follows replacement documents and
+removes the old style. Deinitialisation removes it too.
+
+On the Quest 1 at minimum brightness, opened and closed quick settings six times on the
+same boot, alternating in pairs. Moved the pointer over the button 550 ms before each
+test. Timed the browser's GL uploads with the temporary upload probe, logging only
+monotonic timestamps and rectangles. Counted 450×1536 uploads between button input
+and the close command.
+
+| Tab animation | Uploads per open | First upload start (ms) | Last upload start (ms) |
+| --- | --- | --- | --- |
+| Steam | 16, 5, 19 | 498, 647, 469 | 720, 749, 745 |
+| 1 ms | 1, 1, 1 | 800, 426, 482 | 800, 426, 482 |
+
+The change removes work after the first frame. The first upload varied too much to
+claim a faster open. OpenVR reported the overlay visible before that upload in all six
+trials. Neither the visible flag nor the upload measures when the panels show new pixels.

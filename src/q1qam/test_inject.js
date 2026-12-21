@@ -107,6 +107,26 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   const fiber = { memoizedProps: { popupContents } };
   await run(all, { [QAM]: {}, [LIB]: { ...libNs, R: () => menuReact }, [DLG]: dlgNs },
     { window: menuWindow, document: { getElementById: () => ({ __reactContainerTest: fiber }) } });
+  const styles = new Set();
+  const popup = key => ({
+    m_rgParams: { strVROverlayKey: 'valve.steam.gamepadui.' + key },
+    window: { document: {
+      createElement: () => ({ remove() { styles.delete(this); this.isConnected = false; } }),
+      head: { append(style) { styles.add(style); style.isConnected = true; } },
+    } },
+  });
+  const bar = popup('bar');
+  let quick = popup('barpopup.1');
+  menuWindow.g_PopupManager = { GetPopups: () => [bar, quick] };
+  menuWindow.__q1qam.rescan();
+  const first = [...styles][0];
+  menuWindow.__q1qam.rescan();
+  check(styles.size === 1 && styles.has(first) &&
+    first.textContent === '#QuickAccess-Menu [role=tablist] > [role=tab] { animation-duration: 1ms !important; }',
+    'one rule for quick menu tabs only, retained across rescans');
+  quick = popup('barpopup.2');
+  menuWindow.__q1qam.rescan();
+  check(styles.size === 1 && !styles.has(first), 'replace a closed popup document on VR restart');
   const live = menuWindow.__q1qam.arrays;
   const mount = (activeTab, tabs = [{ key: 0 }, { key: 4 }]) => {
     effect = undefined;
@@ -127,6 +147,7 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   const again = mount(undefined);
   check(retries === 1, 'a regenerated list cannot cause a render loop');
   menuWindow.__q1qam.deinit();
+  check(!styles.size, 'remove the tab style on teardown');
   check(!live.size && again.tabs.length === 2, 'teardown removes the live tab');
   again.close();
   const foreign = [{ key: 100 }];

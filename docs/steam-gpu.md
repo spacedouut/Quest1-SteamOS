@@ -11,6 +11,35 @@ GL implementation parts: (gl=egl-angle,angle=vulkan)
 GL_RENDERER: ANGLE (Qualcomm, Vulkan 1.1.128 (Adreno (TM) 540 (0x05040001)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.555.0)
 ```
 
+## 2026-12-21 — native GLES and ANGLE on the same Quest
+
+The headset can run Qualcomm GLES directly. A standalone Linux program with libbionictls
+preloaded, EGL and GLES from /opt/hybris/lib and HYBRIS_EGLPLATFORM=null created a
+32×32 pbuffer. The renderer was Adreno 540, ES 3.2. Requesting the GLES backend from
+Steam's bundled ANGLE with the default native platform gave Mesa llvmpipe. Asking ANGLE
+for a surfaceless Mesa platform instead failed to initialise the system EGL display.
+Steam itself stayed on ANGLE Vulkan. Its GPU process reported GPU compositing and
+rasterisation enabled, and mapped vulkan.msm8998.so.
+
+Compared off-screen ES 3 contexts using the direct driver and Steam's ANGLE libraries
+with the Steam GPU launcher. Same boot, panels at minimum brightness. Cleared a
+1920×1080 BGRA texture to alternating colours and a 256×360 rectangle to blue. Timed
+glReadPixels into a pixel pack buffer, immediate mapping, copying all pixels to host
+memory and unmapping. Sampled the background and rectangle after each read. Twelve
+reads per format, first two discarded, in driver order direct / ANGLE / ANGLE / direct.
+
+| Median elapsed per run (ms) | Direct GLES | ANGLE Vulkan |
+| --- | --- | --- |
+| RGBA | 14.03, 13.77 | 8.14, 10.16 |
+| BGRA | 14.14, 13.75 | 9.26, 8.97 |
+
+A synchronous BGRA read straight to a host pointer gave the opposite result (13.29 vs
+61.24 ms). The buffered ANGLE runs also had individual BGRA reads over 64 ms. This
+small test measures a particular transfer including waits for earlier GPU work. It
+doesn't measure translation overhead in isolation or predict Chromium frame time.
+No backend change. See [quick menu measurements](steam-quick-menu.md#2026-12-21--avoid-uploading-the-quick-menu-for-a-tab-colour-pulse)
+for the cost of repainting a small part of an off-screen view.
+
 ## 2026-12-21: prioritise Steam navigation
 
 The six-per-second limit below saved GPU time at the expense of input feedback. Once the eight

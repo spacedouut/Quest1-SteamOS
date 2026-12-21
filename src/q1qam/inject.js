@@ -466,7 +466,31 @@
       focusStyle.textContent = css;
       if (!focusStyle.isConnected) doc.head.append(focusStyle);
     };
+    // On Quest the 500 ms colour pulse on a focused tab uploads the whole
+    // 450x1536 overlay repeatedly. Finish it before the first captured frame.
+    // The popup document can outlive a menu open and change on a VR restart.
+    const tabStyles = new Map();
+    const watchTabs = popups => {
+      const live = new Set();
+      for (const popup of popups || []) {
+        if (!popup.m_rgParams?.strVROverlayKey?.startsWith('valve.steam.gamepadui.barpopup.')) continue;
+        const doc = popup.window?.document;
+        if (!doc?.head) continue;
+        live.add(doc);
+        if (tabStyles.get(doc)?.isConnected) continue;
+        const style = doc.createElement('style');
+        style.textContent = '#QuickAccess-Menu [role=tablist] > [role=tab] { animation-duration: 1ms !important; }';
+        doc.head.append(style);
+        tabStyles.set(doc, style);
+      }
+      for (const [doc, style] of tabStyles) {
+        if (live.has(doc)) continue;
+        style.remove();
+        tabStyles.delete(doc);
+      }
+    };
     S.rescan = () => {
+      try { watchTabs(window.g_PopupManager?.GetPopups?.()); } catch { /* popup closing */ }
       try { scanPan(); } catch (e) { restorePan(); }
       let n = 0;
       try {
@@ -626,6 +650,7 @@
       }
     };
     S.deinit = () => {
+      watchTabs(undefined);
       watchFocus(undefined);
       restorePan();
       resumeBackground();
