@@ -655,3 +655,28 @@ left moved to the GitHub issues on 2026-12-15.
   Valve's lifetime bug, triggered by clients that create and drop overlay textures (Steam's 2D stream, q1apps):
   look for the client call sequence that leads to it (overlay texture set then destroyed within a frame?) to avoid it
   in our clients.
+
+## 2026-12-21 Native ARM64 puzzle games
+
+The optional [Puzzle Arcade installer](../tools/puzzles/install.sh) adds one entry in Steam's + menu
+for Simon Tatham's 40 games. On the headset as the Steam user, run `sh tools/puzzles/install.sh`
+from a checkout. An absolute path to the [Debian arm64 package](https://packages.debian.org/trixie/arm64/sgt-puzzles/download)
+can be passed as the first argument for offline use. The installer verifies its SHA-256 before extracting
+files in the user's data directory. It preserves the package's copyright notices. The system image and
+package database stay unchanged.
+
+The launcher uses the running X display and GTK 3 from the OS. A scale of 2 clipped the fourth row on
+the 1280×720 display. At scale 1 all four rows fit. Choosing a game replaces the Python picker process,
+so it releases its memory and q1apps can reuse the same overlay. Close the game and reopen Puzzle Arcade
+to choose another. Start with Same Game, Fifteen or Untangle for pointer input. Other games can need a
+secondary button or keyboard. Debian's external help paths may be unavailable in a per-user install.
+
+All 40 programs mapped a window on a separate Xvfb. Steam's ScanForInstalledNonSteamApps(true) found
+Puzzle Arcade. LaunchNonSteamApp opened it on the live display. An XTest click opened Fifteen and tile
+clicks changed its board and move count. OpenVR reported the game's dashboard overlay active and visible
+at 1280×720. The game had about 24 MB RSS. With the panels on at minimum brightness and room view
+on, the GPU was 65% busy in a 1.5 s KGSL sample during moves. The compositor took 299 camera
+frames in 10 s, at a median age of 37.8 ms. This does not test physical controller input or comfort.
+
+To remove, close the games and remove the entry `applications/quest1-puzzles.desktop` and directory
+`quest1-puzzles` under `$XDG_DATA_HOME` (normally `~/.local/share`).
