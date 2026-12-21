@@ -420,26 +420,53 @@
     // elements. Leave the rest of the window's transitions alone.
     const instant = ' { transition-duration: 0s !important; }';
     let focusDoc, focusStyle, tileCSS, titleCSS, tile, badge, glowCSS;
-    let seenSheets;
+    let seenSheets, barCSS, barStyle;
+    const watchBar = doc => {
+      if (barStyle?.isConnected && barStyle.ownerDocument === doc && barStyle.textContent === barCSS) return;
+      barStyle?.remove();
+      barStyle = undefined;
+      if (!barCSS || !doc?.head) return;
+      barStyle = doc.createElement('style');
+      barStyle.textContent = barCSS;
+      doc.head.append(barStyle);
+    };
     const watchFocus = doc => {
       if (focusDoc !== doc) {
         focusStyle?.remove();
         focusStyle = undefined;
-        tileCSS = titleCSS = tile = badge = glowCSS = '';
+        tileCSS = titleCSS = tile = badge = glowCSS = barCSS = '';
         focusDoc = doc;
         seenSheets = new WeakSet();
       }
-      if (!doc || (tileCSS && titleCSS && badge && glowCSS && focusStyle?.isConnected)) return;
+      if (!doc || (tileCSS && titleCSS && badge && glowCSS && barCSS && focusStyle?.isConnected)) return;
       for (const sheet of doc.styleSheets || []) {
         if (seenSheets.has(sheet)) continue;
         let rules;
         try { rules = sheet.cssRules; } catch { continue; }
         if (!rules.length) continue;
         seenSheets.add(sheet);
-        for (const rule of rules) {
+        // Steam normally puts the paired states next to one another.
+        // Fall back to a search if a client update reorders the sheet.
+        const paired = (i, match) => rules[i] && match(rules[i]) ? rules[i] : Array.prototype.find.call(rules, match);
+        for (let i = 0; i < rules.length; i++) {
+          const rule = rules[i];
           const sel = rule.selectorText;
-          if (!sel) continue;
+          if (!sel || sel[0] !== '.') continue;
+          if (sel.includes(' ') && !sel.endsWith('::before') && !sel.endsWith('.Focusable:focus')) continue;
           const s = rule.style;
+          // The bar uses the same stylesheet, but has a separate document.
+          // Match its button and highlight together here to avoid scanning a
+          // second copy of 23k rules. Only the VR bar receives this override.
+          if (!barCSS && sel.endsWith('::before') && /^\.[\w-]+ \.[\w-]+::before$/.test(sel) &&
+              s.position === 'absolute' && s.borderRadius === '9001px' && s.opacity === '0' &&
+              s.transitionProperty === 'opacity, background-color, transform' &&
+              s.transitionDuration === '0.15s, 0.15s, 0.15s') {
+            const button = sel.slice(0, -'::before'.length);
+            const b = paired(i - 1, r => r.selectorText === button)?.style;
+            if (b?.position === 'relative' && b.borderRadius === s.borderRadius && b.height === '2em' &&
+                b.transitionProperty === 'color' && b.transitionDuration === '0.15s')
+              barCSS = button + ', ' + sel + instant;
+          }
           // A tile's badge and its row's glow keep the entire VR texture updating
           // for 600 and 400 ms respectively after the tile itself has settled.
           if (!badge && /^\.[\w-]+$/.test(sel) && s.borderRadius === '20px' && s.display === 'flex' &&
@@ -450,7 +477,7 @@
               s.position === 'absolute' && s.zIndex === '-1' && s.width === '10px' && s.height === '30px' &&
               s.opacity === '0') {
             const prefix = '.gpfocuswithin ~ ' + sel + ', :hover ~ ' + sel + ', ' + sel + '.';
-            if (Array.from(rules).some(r => r.selectorText?.startsWith(prefix) && r.style.opacity === '0.5'))
+            if (paired(i + 1, r => r.selectorText?.startsWith(prefix) && r.style.opacity === '0.5'))
               glowCSS = '.BasicUI ' + sel + instant;
           }
           // The title under a Library row starts moving 140 ms after hover.
@@ -460,7 +487,7 @@
               s.transform === 'translateY(4px)' && s.transitionProperty === 'transform, opacity' &&
               s.transitionDuration === '0.5s') {
             const prefix = '.gpfocuswithin > ' + sel + ', :hover ~ ' + sel + ', ' + sel + '.';
-            const reveal = Array.from(rules).find(r => r.selectorText?.startsWith(prefix));
+            const reveal = paired(i + 1, r => r.selectorText?.startsWith(prefix));
             if (reveal?.style.transitionDelay === '0.14s' && reveal.style.opacity === '1' &&
                 reveal.style.visibility === 'visible' && reveal.style.transform === 'translateY(-4px)')
               titleCSS = '.BasicUI ' + sel + ' { transition-delay: 0s !important; transition-duration: 0s !important; }';
@@ -579,6 +606,7 @@
     const scanPan = () => {
       const w = window.g_PopupManager?.GetPopupForVROverlayKey?.('valve.steam.gamepadui.main')?.window;
       watchFocus(w?.document);
+      watchBar(window.g_PopupManager?.GetPopupForVROverlayKey?.('valve.steam.gamepadui.bar')?.window?.document);
       const list = w?.document.getAnimations() || [];
       if (pan && list.includes(pan.a) && pan.a.effect === (pan.effect || pan.original) &&
           pan.original.target.clientWidth === 1280 && pan.original.target.clientHeight === 720 &&
@@ -668,6 +696,7 @@
     S.deinit = () => {
       watchTabs(undefined);
       watchFocus(undefined);
+      watchBar(undefined);
       restorePan();
       resumeBackground();
       for (const [m, orig] of S.memos) m.type = orig;

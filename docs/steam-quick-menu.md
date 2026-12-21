@@ -451,3 +451,37 @@ document became visible at 608, 510, 603 ms with 80 ms transitions and at
 does not establish a reliable gain in popup latency or measure scanout.
 Five opens after installing the change gave 708, 476, 458, 399 and 636 ms to
 document visibility. Each open populated the menu and each close returned to the Library.
+
+## 2026-12-21 — immediate dashboard bar highlighting
+
+Moving across the VR bar started 150 ms colour and opacity transitions on the
+buttons. Even after the pointer left, the previous button kept painting. Use the
+existing scan of the main view's shared stylesheets to find the button and its
+highlight together. Only install the override in the VR bar document. The change
+follows bar replacements and deinitialisation removes the override.
+
+In the scanner, check adjacent rules for the button, row title and glow before
+searching the full sheet. Skip selectors that cannot be candidates before reading
+their styles. With the same five matches on the Quest, the old and new scans of
+already loaded sheets took 218/246 ms and 91/100 ms respectively (old/new/new/old).
+This times just the scan and insertion of the main style.
+
+Six pointer moves across the bar before opening quick settings, panels at minimum
+brightness. Waited 115 ms after each move. Counted CEF OnPaint starts across Steam
+windows during the sweep. Three runs each, alternating in pairs. With the original
+transitions the counts were 57, 45 and 49. With instant feedback they were 12, 20 and
+18. Repeating with the full parent and button selector gave 16 and 16 versus 50 and
+57. The final hover targets, text and background colours, opacity, transform, width
+and pointer events matched at all four stops in a separate original/instant/original
+test. No change to tooltip handling or clicks.
+
+The time to open quick settings still varied. The app picker, streaming and quick
+settings popups all spent time waiting for activation after the initial DOM change.
+Temporarily raising the dashboard browser and renderer main threads from nice 15 to
+0 or moving them to a separate CPU group did not give a consistent improvement.
+Restored both settings.
+
+After the UI reload all four bar buttons had zero transition duration on the
+element and its highlight. Three sweeps produced 15, 18 and 18 paints. Quick
+settings became visible to Chromium at 532, 358 and 348 ms. Verified the six
+tabs, selected the Quest tab, reopened it and restored the initial tab.

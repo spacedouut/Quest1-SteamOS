@@ -221,7 +221,34 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(injected.textContent === baseCSS +
     '.BasicUI .tile-1 .badge { transition-duration: 0s !important; }' +
     '.BasicUI .glow { transition-duration: 0s !important; }', 'skip only the matching tile badge and row glow fades');
+  const libraryCSS = injected.textContent;
+  const barStyles = new Set();
+  const makeBar = () => ({
+    createElement() { return { ownerDocument: this, remove() { barStyles.delete(this); this.isConnected = false; } }; },
+    head: { append(style) { style.isConnected = true; barStyles.add(style); } },
+  });
+  let barDoc = makeBar();
+  window.g_PopupManager.GetPopupForVROverlayKey = k => k === 'valve.steam.gamepadui.bar'
+    ? { window: { document: barDoc } } : { window: view };
+  const barButton = { selectorText: '.bar-1 .icon', style: { position: 'relative', height: '2em',
+    borderRadius: '9001px', transitionDuration: '0.15s', transitionProperty: 'color' } };
+  const highlight = { selectorText: '.bar-1 .icon::before', style: { position: 'absolute', borderRadius: '9001px',
+    opacity: '0', transitionDuration: '0.15s, 0.15s, 0.15s', transitionProperty: 'opacity, background-color, transform' } };
+  view.document.styleSheets.push({ cssRules: [highlight, { ...barButton, selectorText: '.other .icon' }] });
+  q.rescan();
+  check(!barStyles.size, 'a similar highlight without the matching button is untouched');
+  view.document.styleSheets.push({ cssRules: [highlight, barButton] });
+  q.rescan();
+  const barStyle = [...barStyles][0];
+  q.rescan();
+  check(barStyles.size === 1 && barStyles.has(barStyle) && injected.textContent === libraryCSS &&
+    barStyle.textContent === '.bar-1 .icon, .bar-1 .icon::before { transition-duration: 0s !important; }',
+    'reuse the highlight override only in the dashboard bar');
+  barDoc = makeBar();
+  q.rescan();
+  check(barStyles.size === 1 && !barStyles.has(barStyle), 'follow a replaced dashboard bar');
   q.deinit();
+  check(!barStyles.size, 'remove the dashboard bar override on teardown');
   check(!injected, 'remove the focus rule on reinjection');
   delete view.document.styleSheets;
   const allAnimations = view.document.getAnimations;
