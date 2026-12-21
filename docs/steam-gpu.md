@@ -11,6 +11,46 @@ GL implementation parts: (gl=egl-angle,angle=vulkan)
 GL_RENDERER: ANGLE (Qualcomm, Vulkan 1.1.128 (Adreno (TM) 540 (0x05040001)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.555.0)
 ```
 
+## 2026-12-21: a shorter GPU queue while Steam's Library animates
+
+The Steam GPU launcher now sets `QUEST1_VKSHIM_MAX_INFLIGHT=2`. This limits outstanding submissions,
+not frames. A Library paint produces about two submissions here. Flatpak and the browser process keep
+their own settings. The idle numbers below agree with the earlier observation on 2026-12-15. Under
+sustained animation, dropping one frame of queued work made a consistent difference.
+
+Quest 1, panels on at 1% brightness, linear readback enabled, Library visible, no stream. In one Steam
+session a test build read the limit at each submit. The test alternated between limits with no restart.
+A 110×75 CSS pixel box translated 410 px in 900 ms, reversing at each end. The upload probe from
+`tools/headset-dev/e2elat-probe.patch` was restricted to the two test colours at the centre of a
+1920×1080 upload. A 70×60 CSS pixel marker changed over CDP, 18 changes per run, 65–157 ms between
+observing the last upload and sending the next change. Timings start before the CDP call and stop at
+the end of the browser's glTexSubImage2D. This excludes the shared texture blit and display.
+
+| Median per run (ms) | Four submissions | Two submissions |
+| --- | --- | --- |
+| Page change to upload, idle | 78.5 | 76.6 |
+| Page change to upload, animated | 408.2, 408.3, 416.1 | 360.3, 361.4, 363.2 |
+| Chromium CopyOutputRequest, animated | 147.93, 146.92, 148.84 | 96.54, 97.36, 96.43 |
+| Off-screen paints/s, animated | 19.6, 19.3, 19.2 | 18.8, 19.5, 19.5 |
+
+The last two change-to-upload runs per setting were in order 2/4/4/2. All 108 animated changes reached
+the upload. One outstanding submission reduced the capture median to 58.93 ms but only managed
+15.2 paints/s and 387.5 ms to upload. Three gave 94.12 ms, 19.8 paints/s and 371.4 ms to upload.
+The GPU was fully busy at both two and four in 1.5 s KGSL samples. The display thread's batches were
+70–72/s. This does not establish presentation rate or perceived latency.
+
+After removing the test builds and restarting Steam with the installed launcher, checked the live GPU
+process's setting and both library hashes. With the same animation, `timeout 12 python3 cdptrace.py
+capture 2.8` on the headset reported 53 completed requests, median 98.39 ms, p90 105.18 ms, 18.98
+CEF paints/s. The command measures all off-screen views, so keep other pages still during a comparison.
+
+**Discarded upload experiment.** An isolated ANGLE test on the same headset uploaded 1920×1080 BGRA
+frames, flipped them into an RGBA framebuffer and waited for completion. Uploading only the known
+110 changed rows took about 0.4 ms versus 4.0–4.7 ms for a full upload. Finding those rows by
+comparing against a saved frame took 4.9–5.2 ms including updating the saved rows. NEON and a second
+thread also failed to improve the roughly 13 ms median for the whole operation consistently. All
+readbacks matched. The browser keeps its existing upload and needs no shadow copy or helper thread.
+
 ## 2026-12-21: one transfer for a full Steam VR page readback
 
 The workaround for compressed targets (2026-12-03 in docs/performance.md) blits the root to an
@@ -157,7 +197,7 @@ While SteamVR runs, Steam's VR UI pages are off-screen (CEF OSR): the GPU proces
 reads it back for the browser process, which hands it to vrclient. Three settings of the launcher keep that from
 eating the headset (measurements: docs/performance.md, 2026-11-08 night):
 
-- `QUEST1_VKSHIM_MAX_INFLIGHT=4` (quest1_wsi_x11.c): at most 4 submissions of this process waiting for the GPU. It
+- `QUEST1_VKSHIM_MAX_INFLIGHT=2` (quest1_wsi_x11.c): at most 2 submissions of this process waiting for the GPU. It
   runs on the low-priority ring behind vrcompositor; unthrottled, 17-20 batches waited (Steam seconds behind the laser)
   and the buffers ANGLE frees only when the GPU is done piled up to ~700 MB more GPU memory, which froze the headset.
 - `QUEST1_VKSHIM_CACHED_READBACK=1` (quest1_vkshim.c): the blob's HOST_CACHED|HOST_COHERENT memory type is

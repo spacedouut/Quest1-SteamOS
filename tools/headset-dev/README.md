@@ -72,7 +72,9 @@ before a full `quest1-frame restart` (restarting the dashboard alone loses Steam
 - `cdptrace.py SECONDS OUT` then `cdptrace.py sum OUT [T0ms T1ms]`: a Chromium trace of all of Steam's CEF processes
   over CDP's browser target (no restart), then per thread how busy it was and its heaviest events (e.g. the browser's
   `CefRenderWidgetHostViewOSR::OnPaint`, the GPU process's `CopyOutput`). The trace holds page URLs: keep it on the
-  headset.
+  headset. For the page capture queue, run `timeout 12 python3 cdptrace.py capture 2.8` while a page
+  animates. This prints median and p90 CopyOutputRequest duration plus the rate of CEF off-screen paints
+  across all views. It saves no trace. Neither number measures the compositor's frame rate.
 - `streamsim.cpp` (+ `streamsim.sh`, a WSL cross-build): a stand-in for vrlink with no PC, for GPU and frame-rate
   benches of the stream's path: a recorded 1024x4096 HEVC atlas (10 bits; any content, the ffmpeg line is in the
   file) decoded by venus through libquest1_v4l2.so, its frame buffers imported into vrcompositor with

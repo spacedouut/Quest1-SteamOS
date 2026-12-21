@@ -111,7 +111,8 @@ cat > /usr/local/bin/steam-webhelper-gpu <<'EOF'
 # Readback: Chromium reads every frame of Steam's off-screen (VR) pages back; the blob's "cached coherent" memory is
 # write-combined (~220 MB/s CPU reads), QUEST1_VKSHIM_CACHED_READBACK gives ANGLE its really cached type instead.
 # Full CEF frames can use that buffer as a linear blit destination, saving a second transfer (docs/steam-gpu.md).
-# QUEST1_VKSHIM_MAX_INFLIGHT: at most 4 submissions waiting for the GPU (quest1_wsi_x11.c): without it 17-20 waited
+# QUEST1_VKSHIM_MAX_INFLIGHT: two submissions (quest1_wsi_x11.c). On an animated Library page, four queued
+# one more capture (~50 ms) and one cost throughput (2026-12-21, docs/steam-gpu.md). Without a cap 17-20 waited
 # behind vrcompositor, Steam reacted seconds late and the GPU memory held for them ran the RAM out (2026-11-08).
 # Rasterization without MSAA (--gpu-rasterization-msaa-sample-count=0): Steam's VR page drew 15.1 -> 16.4 frames a
 # second with an animation on it (2026-11-17, GPU submissions of this process); the GPU is what bounds it.
@@ -126,7 +127,7 @@ export LD_LIBRARY_PATH=$V${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 export LD_PRELOAD=/opt/hybris/lib/libbionictls.so:$V/libquest1_vkredirect.so${LD_PRELOAD:+:$LD_PRELOAD}
 export QUEST1_VKSHIM_LINEAR_READBACK=1
 export QUEST1_VKSHIM_WSI=1 QUEST1_VKSHIM_LAYER=none QUEST1_VK_REDIRECT=$V/libvulkan.so.1 QUEST1_VKSHIM_CACHED_READBACK=1 \
-	QUEST1_VKSHIM_MAX_INFLIGHT=4 QUEST1_VKSHIM_NO_MUTABLE=1 QUEST1_VKSHIM_MEM_CACHE=1
+	QUEST1_VKSHIM_MAX_INFLIGHT=2 QUEST1_VKSHIM_NO_MUTABLE=1 QUEST1_VKSHIM_MEM_CACHE=1
 exec "$@" --use-angle=vulkan --disable-angle-features=supportsExtendedDynamicState \
 	--enable-angle-features=disableFlippingBlitWithCommand --avoid_stencil_buffers \
 	--force-gpu-mem-available-mb=384 --force-gpu-mem-discardable-limit-mb=64 \

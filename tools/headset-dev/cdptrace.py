@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 # cdptrace.py SECONDS OUT [CATEGORIES]: Chromium trace of all of Steam's CEF processes (browser, GPU process,
 # renderers) through CDP's browser target, written to OUT as JSON events. Keep OUT on the headset: it holds page URLs.
+# cdptrace.py capture SECONDS: report capture latency and off-screen paint rate without saving a trace.
 # cdptrace.py sum OUT [T0ms T1ms]: per thread, how busy it was and its heaviest events; async/instant event rates;
 # with T0/T1, the top-level events of the busiest threads in that window (ms from the trace's start).
 # Needs Steam's remote debugging port (touch /tmp/q1-webdebug as steamos before Steam starts). docs/performance.md,
 # 2026-12-03 morning, for what it showed.
-import base64, json, os, socket, struct, sys, time, urllib.request
+import base64, json, os, socket, statistics, struct, sys, time, urllib.request
 
 CATS = 'toplevel,viz,gpu,cc,benchmark,cef,gpu.capture,disabled-by-default-video_and_image_capture,media,ipc'
 
@@ -47,6 +48,40 @@ class WS:  # minimal WebSocket client for CEF's remote debugging port
             if b0 & 0x80: return json.loads(data)
 
 
+def capture_summary(events):
+    """Pair nested async events in trace time. Drop incomplete requests at the recording boundaries."""
+    starts, delays, paints = {}, [], []
+    for e in sorted(events, key=lambda e: e['ts']):
+        if e['name'] == 'CefRenderWidgetHostViewOSR::OnPaint' and e['ph'] == 'X':
+            paints.append(e['ts'])
+        if e['name'] != 'CopyOutputRequest':
+            continue
+        ids = e.get('id2', {})
+        ident = ids.get('global', ids.get('local', e.get('id')))
+        if ident is None:
+            continue
+        key = (e.get('cat'), e.get('scope'), e['pid'] if 'local' in ids else None, ident)
+        if e['ph'] == 'b':
+            starts.setdefault(key, []).append(e['ts'])
+        elif e['ph'] == 'e' and starts.get(key):
+            delays.append((e['ts'] - starts[key].pop()) / 1000)
+    delays.sort()
+    rate = None
+    if len(paints) > 1 and paints[-1] > paints[0]:
+        rate = (len(paints) - 1) * 1e6 / (paints[-1] - paints[0])
+    return delays, rate
+
+
+def print_capture(events):
+    delays, rate = capture_summary(events)
+    if delays:
+        print('CopyOutputRequest n=%d median %.2f ms p90 %.2f ms' %
+              (len(delays), statistics.median(delays), delays[int(0.9 * len(delays))]))
+    else:
+        print('No complete CopyOutputRequest pairs')
+    print('CEF paints/s %.2f' % rate if rate is not None else 'Too few CEF paints to measure')
+
+
 def record(secs, out, cats):
     v = json.load(urllib.request.urlopen('http://127.0.0.1:8080/json/version'))
     ws = WS(v['webSocketDebuggerUrl'])
@@ -64,9 +99,17 @@ def record(secs, out, cats):
         r = ws.recv()
         m = r.get('method')
         if m == 'Tracing.dataCollected':
-            ev += r['params']['value']
+            chunk = r['params']['value']
+            if out is None:
+                # Never keep page URLs or arguments in capture mode.
+                ev.extend({k: e[k] for k in ('name', 'ph', 'ts', 'pid', 'cat', 'scope', 'id', 'id2') if k in e}
+                          for e in chunk if e.get('name') in ('CopyOutputRequest', 'CefRenderWidgetHostViewOSR::OnPaint'))
+            else:
+                ev += chunk
         elif m == 'Tracing.tracingComplete':
             break
+    if out is None:
+        return print_capture(ev)
     json.dump(ev, open(out, 'w'))
     print('%d events' % len(ev))
 
@@ -127,7 +170,14 @@ def summary(path, a=None, b=None):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'sum':
+    if sys.argv[1] == 'capture':
+        import signal
+        secs = float(sys.argv[2])
+        if not 0 < secs <= 10:
+            sys.exit('capture duration must be in (0, 10] seconds')
+        signal.alarm(int(secs) + 8)
+        record(secs, None, 'viz,gpu,cef,gpu.capture,disabled-by-default-video_and_image_capture')
+    elif sys.argv[1] == 'sum':
         summary(sys.argv[2], *(float(x) for x in sys.argv[3:5])) if len(sys.argv) > 4 else summary(sys.argv[2])
     else:
         record(float(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else CATS)
