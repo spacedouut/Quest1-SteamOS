@@ -94,7 +94,7 @@ COMPONENTS = {
                   tests=["src/q1wmr/test_q1wmr.cpp"],
                   headset="a WMR controller paired over Bluetooth: its reports, calibration and orientation"),
     "q1perfhud": dict(owns=["src/q1perfhud/"], build="sdk", tests=[], headset="the HUD in VR"),
-    "q1desktop": dict(owns=["src/q1desktop/"], build="sdk", tests=[], headset="the desktop in VR"),
+    "q1desktop": dict(owns=["src/q1desktop/"], build="sdk", tests=["src/q1desktop/test_gamekeys.cpp"], headset="the desktop in VR"),
     "q1screencast": dict(owns=["src/q1screencast/"], build="holo", tests=[], headset="screen capture"),
     "ksysgpu": dict(owns=["src/ksysgpu/"], build="holo", tests=[], headset="KDE's system monitor"),
     "rpspectator": dict(owns=["src/rpspectator/"], build="holo", tests=["src/rpspectator/test_wrap_list.c"],

@@ -63,3 +63,35 @@ def test_bad_archive_aborts_before_extraction(root, tmp_path):
     assert not list((data / "quest1-arcade").iterdir())
     assert not list((data / "applications").iterdir())
     assert not (tmp_path / ".lbreakouthd").exists()
+
+
+@pytest.mark.skipif(os.name == "nt" or os.getuid() == 0, reason="per-user bash installer")
+def test_x64_launchers(root, tmp_path):
+    data = tmp_path / "share"
+    base = data / "quest1-arcade"
+    runtime = base / "x64-0.4.3/usr"
+    runtime.mkdir(parents=True)
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "XDG_DATA_HOME": str(data)}
+    for _ in range(2):
+        subprocess.run(["bash", Path(root) / "tools/arcade/install-x64.sh"], env=env, check=True)
+    probe = base / "q1-sdl"
+    probe.write_text('#!/bin/sh\nprintf "%s\\n" "${SDL_VIDEO_X11_WMCLASS:-off}" "${SDL_RENDER_BATCHING:-off}" "$BOX64_LD_LIBRARY_PATH" "$@"\n')
+
+    def launch(name, *args):
+        r = subprocess.run([base / name, *args], env=env, check=True, capture_output=True, text=True)
+        profile, batching, libs, box, *argv = r.stdout.splitlines()
+        assert batching == ("1" if name == "play-pipewalker" else "off")
+        assert libs == str(runtime / "lib/x86_64-linux-gnu")
+        assert box == str(runtime / "bin/box64")
+        return profile, argv
+
+    assert launch("play-sopwith") == ("q1-keys-sopwith", [str(runtime / "games/sopwith"), "-n", "-q"])
+    game = str(runtime / "games/pipewalker")
+    assert launch("play-pipewalker") == ("off", [game, "--width=18", "--height=10", "--no-wrap", "--no-sound"])
+    (data / "pipewalker").mkdir()
+    (data / "pipewalker/pipewalker.ini").touch()
+    assert launch("play-pipewalker") == ("off", [game])
+    assert launch("q1-x64", "/test/a game", "--name=two words") == ("off", ["/test/a game", "--name=two words"])
+    for name in ("pipewalker", "sopwith"):
+        entry = (data / "applications" / f"quest1-{name}.desktop").read_text()
+        assert f'Exec="{base}/play-{name}"' in entry

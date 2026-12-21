@@ -1,0 +1,26 @@
+#!/bin/sh
+# Explicit Box64 invocation, without a system-wide handler for foreign binaries.
+set -eu
+base=$(dirname "$0")
+runtime=$base/x64-0.4.3/usr
+case ${0##*/} in
+    play-pipewalker)
+        # Hundreds of tile and shadow copies per animated frame. Let SDL queue them together.
+        export SDL_RENDER_BATCHING=${SDL_RENDER_BATCHING:-1}
+        # Command-line dimensions override saved preferences. Supply them only on first use.
+        if [ ! -f "${XDG_DATA_HOME:-$HOME/.local/share}/pipewalker/pipewalker.ini" ]; then
+            set -- --width=18 --height=10 --no-wrap --no-sound "$@"
+        fi
+        set -- "$runtime/games/pipewalker" "$@"
+        ;;
+    play-sopwith)
+        export SDL_VIDEO_X11_WMCLASS=q1-keys-sopwith
+        set -- "$runtime/games/sopwith" -n -q "$@"
+        ;;
+    *)
+        test "$#" -gt 0 || { echo 'usage: q1-x64 PROGRAM [ARG ...]' >&2; exit 2; }
+        ;;
+esac
+export Q1_SDL_LIB="$runtime/lib${Q1_SDL_LIB:+:$Q1_SDL_LIB}"
+export BOX64_LD_LIBRARY_PATH="${BOX64_LD_LIBRARY_PATH:+$BOX64_LD_LIBRARY_PATH:}$runtime/lib/x86_64-linux-gnu"
+exec "$base/q1-sdl" "$runtime/bin/box64" "$@"

@@ -29,6 +29,7 @@
 // Usage (as steamos, SteamVR running): DISPLAY=:1 q1apps. Env: Q1A_HZ (max uploads per second per app, 72),
 // Q1A_WIDTH (overlay width in m, 2.67), Q1A_DEBUG=1. Exits when SteamVR quits (systemd starts it again).
 #include "q1frames.h"
+#include "q1gamekeys.h"
 #include "q1overlay.h"
 
 #include <X11/Xatom.h>
@@ -95,6 +96,8 @@ struct App {
 	double gone_since = 0, close_at = 0, last_upload = 0, last_check = 0;
 	double show_until = 0, show_next = 0; //!< a parked overlay given to this app: ShowDashboard again until it is shown
 	bool was_visible = false;
+	const KeySym *profile = nullptr;
+	GameKeys keys;
 };
 
 static Display *dpy;
@@ -704,6 +707,88 @@ struct Parked {
 };
 static std::vector<Parked> parked;
 
+// Only explicitly marked windows get a profile. SDL sets WM_CLASS before mapping.
+static const KeySym *game_profile(Window w)
+{
+	static const KeySym sopwith[] = {XK_z, XK_x, XK_comma, XK_slash, XK_space, XK_b, XK_period, XK_h};
+	static const KeySym arrows[] = {XK_Left, XK_Right, XK_Up, XK_Down, XK_z, XK_x, XK_space, XK_Return};
+	static const KeySym wasd[] = {XK_a, XK_d, XK_w, XK_s, XK_space, XK_e, XK_r, XK_Return};
+	XClassHint ch{};
+	if (!XGetClassHint(dpy, w, &ch))
+		return nullptr;
+	std::string cls = ch.res_class ? ch.res_class : "";
+	XFree(ch.res_name);
+	XFree(ch.res_class);
+	if (cls == "q1-keys-sopwith") return sopwith;
+	if (cls == "q1-keys-arrows") return arrows;
+	if (cls == "q1-keys-wasd") return wasd;
+	return nullptr;
+}
+
+static unsigned game_buttons(unsigned held)
+{
+	static const q1track_shm *m;
+	static double retry;
+	double t = now_s();
+	if (!m && t >= retry) {
+		retry = t + 1;
+		int fd = open(Q1TRACK_SHM_PATH, O_RDONLY | O_CLOEXEC);
+		if (fd >= 0) {
+			struct stat st;
+			if (fstat(fd, &st) == 0 && st.st_size >= (off_t)sizeof(*m)) {
+				void *p = mmap(nullptr, sizeof(*m), PROT_READ, MAP_SHARED, fd, 0);
+				if (p != MAP_FAILED)
+					m = static_cast<const q1track_shm *>(p);
+			}
+			close(fd);
+		}
+	}
+	if (m && t - m->update_ns * 1e-9 > 1) { // a new writer replaces the file
+		munmap((void *)m, sizeof(*m));
+		m = nullptr;
+	}
+	return GameKeys::read(m, (int64_t)(t * 1e9), held);
+}
+
+static void game_input(App &a, Window w, bool active)
+{
+	if (!a.profile)
+		return;
+	unsigned next = 0;
+	if (active && !a.gone_since && !a.close_at && access("/tmp/quest1-unworn", F_OK) &&
+	    access("/tmp/quest1-panels-off", F_OK)) {
+		next = game_buttons(a.keys.held);
+		if (next) {
+			Window focus;
+			int revert;
+			XGetInputFocus(dpy, &focus, &revert);
+			if (focus != w)
+				next = 0;
+		}
+	}
+	unsigned changed = a.keys.held ^ next;
+	if (!changed)
+		return;
+	a.keys.held = next;
+	// Send releases to the original game even after focus changes. XTest here would send
+	// them to whatever just came to the front, and leave that game's keys down.
+	XEvent ev{};
+	ev.xkey.display = dpy;
+	ev.xkey.window = w;
+	ev.xkey.root = root;
+	ev.xkey.same_screen = True;
+	for (unsigned i = 0; i < 8; ++i) {
+		if (!(changed & (1u << i)))
+			continue;
+		bool down = next & (1u << i);
+		ev.xkey.type = down ? KeyPress : KeyRelease;
+		ev.xkey.keycode = XKeysymToKeycode(dpy, a.profile[i]);
+		if (ev.xkey.keycode)
+			XSendEvent(dpy, w, False, down ? KeyPressMask : KeyReleaseMask, &ev);
+	}
+	XFlush(dpy);
+}
+
 static void app_create(Window group, XID client, Window w)
 {
 	App &a = apps[group];
@@ -889,6 +974,8 @@ static void win_mapped(Window w)
 	if (!apps.count(v.group))
 		app_create(v.group, v.client, w);
 	App &a = apps[v.group];
+	if (w == v.group)
+		a.profile = game_profile(w);
 	a.gone_since = 0;
 	mark(v.group, v.rect());
 	if (!v.override_redirect) {
@@ -904,6 +991,8 @@ static void win_gone(Window w)
 	if (it == wins.end())
 		return;
 	Win v = it->second;
+	if (w == v.group && apps.count(w))
+		game_input(apps[w], w, false);
 	DBG("gone 0x%lx, group 0x%lx\n", w, v.group);
 	if (v.damage != None)
 		XDamageDestroy(dpy, v.damage);
@@ -1200,6 +1289,7 @@ int main()
 			if (visible != a.was_visible)
 				DBG("\"%s\": %s\n", a.name.c_str(), visible ? "visible" : "hidden");
 			a.was_visible = visible;
+			game_input(a, g, visible && front == g);
 			if (t - a.last_check > 2) { // the main window's title and icon come and change after it maps
 				a.last_check = t;
 				Window m = main_window(g);

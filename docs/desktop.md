@@ -729,3 +729,59 @@ measure the game loop. They do not measure physical controller latency or frames
 To remove, close the game and remove `applications/quest1-lbreakouthd.desktop` and `quest1-arcade`
 under the data directory. Back up the versioned game's `var/lbreakouthd.hscr` first to keep scores.
 The config, saved game and custom levels in `~/.lbreakouthd` are separate.
+
+### x86-64 Linux games and Touch keyboard controls (2026-12-21)
+
+Run `bash tools/arcade/install-x64.sh` as the Steam user. This is independent of LBreakoutHD.
+It installs [Box64](https://packages.debian.org/sid/arm64/box64), two x86-64 games and their
+runtime dependencies under the user's `quest1-arcade` directory. The installer checks each package
+hash, extracts only user files, then runs each game's version command before installing either
+launcher. To install offline, pass a directory holding `box64.deb`, `gcc-14-base.deb`,
+`libgcc-s1.deb`, `libstdc++6.deb`, `pipewalker.deb`, `sopwith.deb` and `image.zst` from the URLs
+in the script. No binfmt registration or change to Steam Play is needed.
+
+- **Steam → + → PipeWalker**. Aim and click to rotate each piece. The first board is 18 × 10
+  without wrapping. The game restores its own settings on later launches. PipeWalker 1.1's portable
+  data search drops a slash when opening each file. Local symlinks supply the names it expects.
+- **Steam → + → SDL Sopwith**. Starts a quiet novice flight. Push the left stick right to
+  accelerate, then briefly up to pull up. Left slows down and down dives. A fires, B drops a bomb,
+  X flips the plane and Y flies home. The game's help screen shows the original keyboard bindings.
+
+The games use the same SDL/Vulkan path as LBreakoutHD. To try another trusted x86-64 Linux SDL
+game, run `~/.local/share/quest1-arcade/q1-x64 ./game` from its own directory. Box64 translates the
+executable on the headset and calls native SDL. Supply any additional x86-64 libraries through
+`BOX64_LD_LIBRARY_PATH`. This does not install a Windows runtime, add a Steam compatibility tool,
+or guarantee that games using a bundled SDL or their own rendering engine will work.
+
+q1apps supports three opt-in X11 WM_CLASS values. SDL accepts these through
+`SDL_VIDEO_X11_WMCLASS` on the launcher command. Other windows keep their previous input path.
+
+| Class | Left stick ← → ↑ ↓ | Right A / B | Left X / Y |
+| --- | --- | --- | --- |
+| `q1-keys-sopwith` | Z, X, comma, slash | Space / B | period / H |
+| `q1-keys-arrows` | Arrow keys | Z / X | Space / Return |
+| `q1-keys-wasd` | A, D, W, S | Space / E | R / Return |
+
+For example, `SDL_VIDEO_X11_WMCLASS=q1-keys-arrows ~/.local/share/quest1-arcade/q1-x64 ./game`.
+The bridge uses only stick and button fields in q1trackd's read-only mapping. Key events go to the
+visible, focused game window. The bridge releases held keys when focus or visibility changes, when
+the headset comes off, or when controller data goes stale. No virtual keyboard is added to the OS.
+Games that poll raw hardware or ignore synthetic X11 events may need a gamepad or keyboard.
+
+Verified on a Quest 1 with the game launchers in Steam's + menu. Both x86-64 binaries opened
+visible 1280×720 overlays and used native SDL and direct Vulkan frames. The isolated Xvfb check
+showed a clicked tile rotating and the plane taking off and firing from synthetic controller
+values. The game renderer ran on the headset. Physical Touch operation remains to be checked.
+
+With the displays on at minimum brightness, a temporary probe counted frame messages sent to
+q1apps. Sopwith 2.8.0 runs at a fixed 10 fps (`FPS` in its src/sw.h, used in src/swmain.c).
+It held that rate, with 67% GPU busy in both 1.5 s KGSL samples. PipeWalker waits for events when
+idle. With 44 rapid tile clicks in both runs, median one-second samples rose from 22.9 to 40.3
+frames/s when SDL batched the tile draws. Maximum observed gap fell from 133 to 44 ms. GPU busy
+was 78% and 77% at default, 76% twice batched. Room view had 270 pickups in nine seconds with
+batching, median age 36.2 ms at pickup. These are short runs, not motion-to-photon measurements.
+Only the PipeWalker launcher defaults to `SDL_RENDER_BATCHING=1`.
+
+To uninstall, close the games, remove `quest1-pipewalker.desktop` and `quest1-sopwith.desktop`
+from the user's applications folder, then remove `x64-0.4.3`, `q1-x64`, `play-pipewalker` and
+`play-sopwith` from `quest1-arcade`. Keep `q1-sdl` and `vk` for other games.

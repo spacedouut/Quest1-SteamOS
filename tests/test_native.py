@@ -12,6 +12,7 @@ from conftest import ROOT, find_compiler
 
 # (source relative to the repository root, language, extra compiler flags)
 NATIVE = [
+    ("src/q1desktop/test_gamekeys.cpp", "c++", ["-std=c++17", "-O2"]),
     # at three optimisation levels, as CI ran it before: the model must hold under -ffast-math too
     ("src/steamvr-quest1/test_lens_model.cpp", "c++", ["-std=c++11", "-O0"]),
     ("src/steamvr-quest1/test_lens_model.cpp", "c++", ["-std=c++11", "-O2"]),
