@@ -221,7 +221,21 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(injected.textContent === baseCSS +
     '.BasicUI .tile-1 .badge { transition-duration: 0s !important; }' +
     '.BasicUI .glow { transition-duration: 0s !important; }', 'skip only the matching tile badge and row glow fades');
+  const beforePages = injected.textContent;
+  const enter = { selectorText: '.page-1.enter', style: { opacity: '1', transform: 'scale(1)',
+    transitionProperty: 'opacity, transform', transitionDuration: '0.6s, 0.6s', transitionDelay: '0.2s, 0.2s' } };
+  const exit = { selectorText: '.page-1.exit', style: { opacity: '0', transform: 'scale(0.95)',
+    pointerEvents: 'none', transitionProperty: 'opacity, transform', transitionDuration: '0.2s' } };
+  view.document.styleSheets.push({ cssRules: [enter, { ...exit, selectorText: '.other.exit' },
+    { ...exit, style: { ...exit.style, pointerEvents: 'auto' } }, { ...exit, selectorText: '.page-1.exit.child' }] });
+  q.rescan();
+  check(injected.textContent === beforePages, 'ignore mismatched page transitions');
+  view.document.styleSheets.push({ cssRules: [exit, enter] });
+  q.rescan();
   const libraryCSS = injected.textContent;
+  check(libraryCSS === beforePages + '.BasicUI .page-1.enter, .BasicUI .page-1.exit' +
+    ' { transition-delay: 0s !important; transition-duration: 1ms !important; }',
+    'shorten the paired page fades while retaining transition events');
   const barStyles = new Set();
   const makeBar = () => ({
     createElement() { return { ownerDocument: this, remove() { barStyles.delete(this); this.isConnected = false; } }; },

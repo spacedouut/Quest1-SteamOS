@@ -420,7 +420,7 @@
     // elements. Leave the rest of the window's transitions alone.
     const instant = ' { transition-duration: 0s !important; }';
     let focusDoc, focusStyle, tileCSS, titleCSS, tile, badge, glowCSS;
-    let seenSheets, barCSS, barStyle;
+    let seenSheets, barCSS, barStyle, pageCSS;
     const watchBar = doc => {
       if (barStyle?.isConnected && barStyle.ownerDocument === doc && barStyle.textContent === barCSS) return;
       barStyle?.remove();
@@ -434,11 +434,11 @@
       if (focusDoc !== doc) {
         focusStyle?.remove();
         focusStyle = undefined;
-        tileCSS = titleCSS = tile = badge = glowCSS = barCSS = '';
+        tileCSS = titleCSS = tile = badge = glowCSS = barCSS = pageCSS = '';
         focusDoc = doc;
         seenSheets = new WeakSet();
       }
-      if (!doc || (tileCSS && titleCSS && badge && glowCSS && barCSS && focusStyle?.isConnected)) return;
+      if (!doc || (tileCSS && titleCSS && badge && glowCSS && barCSS && pageCSS && focusStyle?.isConnected)) return;
       for (const sheet of doc.styleSheets || []) {
         if (seenSheets.has(sheet)) continue;
         let rules;
@@ -454,6 +454,20 @@
           if (!sel || sel[0] !== '.') continue;
           if (sel.includes(' ') && !sel.endsWith('::before') && !sel.endsWith('.Focusable:focus')) continue;
           const s = rule.style;
+          // The incoming page waits for a 200 ms exit, then fades in for
+          // 600 ms. Keep transition events for Steam's page lifecycle.
+          if (!pageCSS && /^\.[\w-]+\.[\w-]+$/.test(sel) && s.opacity === '1' &&
+              s.transform === 'scale(1)' && s.transitionProperty === 'opacity, transform' &&
+              s.transitionDuration === '0.6s, 0.6s' && s.transitionDelay === '0.2s, 0.2s') {
+            const prefix = sel.slice(0, sel.lastIndexOf('.') + 1);
+            const exit = paired(i + 2, r => r.selectorText?.startsWith(prefix) &&
+              /^[\w-]+$/.test(r.selectorText.slice(prefix.length)) && r.style.opacity === '0' &&
+              r.style.pointerEvents === 'none' && r.style.transform === 'scale(0.95)' &&
+              r.style.transitionProperty === s.transitionProperty && r.style.transitionDuration === '0.2s');
+            if (exit)
+              pageCSS = '.BasicUI ' + sel + ', .BasicUI ' + exit.selectorText +
+                ' { transition-delay: 0s !important; transition-duration: 1ms !important; }';
+          }
           // The bar uses the same stylesheet, but has a separate document.
           // Match its button and highlight together here to avoid scanning a
           // second copy of 23k rules. Only the VR bar receives this override.
@@ -503,7 +517,7 @@
         }
       }
       const badgeCSS = tile && badge ? tile + ' ' + badge + instant : '';
-      const css = tileCSS + titleCSS + badgeCSS + glowCSS;
+      const css = tileCSS + titleCSS + badgeCSS + glowCSS + pageCSS;
       if (!css || (focusStyle?.isConnected && focusStyle.textContent === css)) return;
       if (!focusStyle) focusStyle = doc.createElement('style');
       focusStyle.textContent = css;

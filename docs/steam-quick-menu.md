@@ -485,3 +485,31 @@ After the UI reload all four bar buttons had zero transition duration on the
 element and its highlight. Three sweeps produced 15, 18 and 18 paints. Quick
 settings became visible to Chromium at 532, 358 and 348 ms. Verified the six
 tabs, selected the Quest tab, reopened it and restored the initial tab.
+
+### Home and Library page transitions (Quest 1, 2026-12-21)
+
+In the main VR view Steam fades the previous page out over 200 ms. The
+incoming page waits 200 ms and takes another 600 ms to reach full opacity
+and scale. Match both states on the same page class, including the outgoing
+page's disabled pointer events. Remove the delay and keep a 1 ms duration
+so Chromium can still emit transition events. Leave other fades alone.
+
+Measured with the panels at minimum brightness. Clicked Library from Home
+and then Home from Library. These are milliseconds from arming the observer
+just before the click to the last page opacity transitionend event. They
+measure the browser's transition, not display latency or readiness for input.
+
+| Temporary style in the main VR view | Library | Home |
+| --- | ---: | ---: |
+| Stock page transition | 1546 | 1804 |
+| Short page transition and no tile highlight animation | 571 | 1343 |
+| Short page transition alone | 744 | 2051 |
+| Stock page transition | 1508 | 2304 |
+
+Each route settled with one full-width page at opacity 1 with pointer events
+enabled. The first DOM change on Home took 771–1433 ms, so a shorter transition
+alone cannot guarantee a fast return. The trial applied the timing to the page
+class. The patch limits it to the two active transition selectors. Checked the
+generated rules against the running client's sheets using a detached document.
+The dashboard was hidden before the final navigation run, so the narrower
+override still needs a live retest. Left the tile highlight unchanged.
