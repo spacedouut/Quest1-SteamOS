@@ -1,0 +1,14 @@
+#!/bin/sh
+# Native arm64 programs using the OS SDL3 renderer (including SDL2 via sdl2-compat).
+set -eu
+test "$#" -gt 0 || { echo "usage: q1-sdl PROGRAM [ARG ...]" >&2; exit 2; }
+vk=/usr/local/lib/quest1-vk-steam
+# On an older image a local build of the shim can supply direct frames to SDL.
+local_vk=$(dirname "$0")/vk
+if [ -r "$local_vk/libvulkan.so.1" ]; then vk=$local_vk; fi
+export DISPLAY=${DISPLAY:-:1} SDL_VIDEODRIVER=x11 SDL_VIDEO_DRIVER=x11 SDL_MOUSE_FOCUS_CLICKTHROUGH=1
+export LD_PRELOAD=/opt/hybris/lib/libbionictls.so
+export LD_LIBRARY_PATH="${Q1_SDL_LIB:+$Q1_SDL_LIB:}$vk:/opt/hybris/lib"
+export SDL_RENDER_DRIVER=vulkan SDL_VULKAN_LIBRARY="$vk/libvulkan.so.1"
+export QUEST1_VKSHIM_WSI=1 QUEST1_VKSHIM_LAYER=none QUEST1_WSI_DIRECT=1
+exec "$@"

@@ -680,3 +680,52 @@ frames in 10 s, at a median age of 37.8 ms. This does not test physical controll
 
 To remove, close the games and remove the entry `applications/quest1-puzzles.desktop` and directory
 `quest1-puzzles` under `$XDG_DATA_HOME` (normally `~/.local/share`).
+
+### Native SDL games and LBreakoutHD (2026-12-21)
+
+Run `nice -n 12 bash tools/arcade/install.sh` as the Steam user on the arm64 Holo image with
+the build tools installed. This builds [LBreakoutHD](https://packages.debian.org/source/sid/lbreakouthd)
+1.2.4 and a WAV-only SDL2_mixer in a temporary directory. The image and font libraries come from
+Holo's arm64 repository. Each download is checked against a pinned SHA-256 before extraction. For
+offline use, pass a directory containing the four files named in the installer's `get` calls. The
+game, private libraries, licence files and launchers live under `$XDG_DATA_HOME/quest1-arcade`
+(default `~/.local/share/quest1-arcade`). No system packages change.
+
+Open **Steam → + → LBreakoutHD → New Game → Start Original Levels**. Aim left and right over
+the play area to move the paddle. Pull the trigger to launch the ball. A fresh config uses absolute
+mouse motion without grabbing the pointer. Sound starts off and can be enabled in Settings. Keep
+the 720p window mode. Fullscreen produced a 1×1 window on Xvfb. The installer limits the menu to
+about 32 fps (the game's default skips the delay there) and makes the game honour its saved fade
+option. With fades disabled it skips a screen readback and 51 intermediate presents per transition.
+
+For another native arm64 game using the system SDL renderer, try
+`~/.local/share/quest1-arcade/q1-sdl /path/to/program`. This selects Vulkan through SDL3, including
+SDL2 games using Holo's sdl2-compat. It does not translate x86 code or change an application's own
+OpenGL renderer. A game that bundles SDL or needs extra libraries may require a different launch
+command. The settings only apply to the launched process and its children.
+
+The shim now tries VK_KHR_external_memory_fd for unlayered X11 swapchain clients that opt into
+QUEST1_WSI_DIRECT but omit the extension, as SDL does. A failed optional request retries with the
+original list. A client that requires the extension keeps its original requirements. On earlier images
+the launcher can use a private build of libvulkan.so.1 in `quest1-arcade/vk/` (same two sources and
+link flags as tools/build-native.sh). Without the new shim SDL can still present via X11.
+
+Steam found the desktop file and launched a visible, active 1280×720 overlay. In a separate run
+with panels on at minimum brightness, XTest supplied pointer motion and primary clicks during the
+first level. The game reported the changing paddle positions and fire button. A temporary SDL probe
+counted presents. The shim confirmed q1apps accepted four shared images. Both runs had 270 room
+view pickups in nine seconds. Each GPU number is a separate 1.5 s KGSL sample.
+
+| Frame path | Gameplay presents/s between resets | Game + q1apps + Xvfb CPU (% of one core) | GPU busy | Median camera age at pickup |
+| --- | ---: | ---: | ---: | ---: |
+| X11 copies | 51–56 | 60.9 | 85%, 87% | 42.2 ms |
+| Direct | 53–58 | 15.3 | 78%, 76% | 40.6 ms |
+
+One pair of short runs, with different ball trajectories. The first attempt at a comparison stayed
+in the menu on the X11 side and was excluded. The direct run still paused for 148–153 ms on life
+resets and 275 ms entering the level, around the game's input-release and redraw sequence. Presents
+measure the game loop. They do not measure physical controller latency or frames seen by the wearer.
+
+To remove, close the game and remove `applications/quest1-lbreakouthd.desktop` and `quest1-arcade`
+under the data directory. Back up the versioned game's `var/lbreakouthd.hscr` first to keep scores.
+The config, saved game and custom levels in `~/.lbreakouthd` are separate.

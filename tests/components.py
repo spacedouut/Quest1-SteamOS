@@ -154,6 +154,8 @@ COMPONENTS = {
                  headset="booting it (fastboot boot)"),
     "tools": dict(owns=["tools/"], build=None, tests=["tests/test_roomview_watch.py", "tests/test_roomview_age.py", "tests/test_cdptrace.py", "tests/test_boot_investigations.py",
                                                       "tools/headset-dev/test_wmrrec.c"], headset=None),
+    "arcade": dict(owns=["tools/arcade/"], build=None, tests=["tests/test_arcade.py"],
+                   headset="play a level in Steam and check direct frame delivery"),
     "puzzles": dict(owns=["tools/puzzles/"], build=None, tests=["tests/test_puzzles.py"],
                     headset="launch from Steam and play a move in the dashboard overlay"),
     "q1view": dict(owns=["tools/q1view/"], build=None, tests=["tests/test_q1view.py"],

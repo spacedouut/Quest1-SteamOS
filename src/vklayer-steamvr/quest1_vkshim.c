@@ -1238,6 +1238,28 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDeviceTrampoline(VkPhysicalDevice pd
 	struct emu_cut pv = {NULL, NULL};
 	if (emu_on(EMU_PROVOKING_VERTEX))
 		pv = emu_unlink(ci, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROVOKING_VERTEX_FEATURES_EXT);
+	// SDL's Vulkan renderer requests a swapchain but no external memory. Direct frames need
+	// the fd extension both at device creation and in wsi_device_created. Leave layered
+	// clients alone and keep the X11 copy path if the extra request is refused.
+	const char *direct = getenv("QUEST1_WSI_DIRECT");
+	if (!layer_gipa && direct && atoi(direct) > 0 && wsi_enabled() && ci->enabledExtensionCount < 128) {
+		bool swapchain = false, fd = false;
+		for (uint32_t i = 0; i < ci->enabledExtensionCount; i++) {
+			names[i] = ci->ppEnabledExtensionNames[i];
+			swapchain |= !strcmp(names[i], VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+			fd |= !strcmp(names[i], VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
+		}
+		if (swapchain && !fd) {
+			VkDeviceCreateInfo copy = *ci;
+			names[copy.enabledExtensionCount++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
+			copy.ppEnabledExtensionNames = names;
+			VkResult r = CreateDevice(pd, &copy, alloc, out, last_instance);
+			if (r == VK_SUCCESS) {
+				emu_relink(pv);
+				return r;
+			}
+		}
+	}
 	VkResult r = CreateDevice(pd, ci, alloc, out, last_instance);
 	emu_relink(pv);
 	return r;

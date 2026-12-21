@@ -1,4 +1,4 @@
-"""Exercise the Steam shim's linear readback and its fallback with a fake Vulkan driver."""
+"""Exercise the Steam shim's direct frame negotiation and linear readback paths with a fake Vulkan driver."""
 import os
 import subprocess
 import sys
@@ -27,11 +27,12 @@ static const char *program_invocation_short_name = "test";
 // The shim also links an X11 WSI which the test never calls.
 const char *const wsi_instance_exts[] = {NULL};
 const unsigned wsi_instance_ext_count = 0;
-int wsi_enabled(void) { return 0; }
+static int want_wsi, requested_fd, accepted_fd, refuse_fd, calls;
+int wsi_enabled(void) { return want_wsi; }
 void wsi_set_down(PFN_vkGetInstanceProcAddr g) {}
 void wsi_instance_created(VkInstance i) {}
 void wsi_device_created(VkInstance i, VkPhysicalDevice p, const VkDeviceCreateInfo *c, VkDevice d,
-                        PFN_vkGetDeviceProcAddr g) {}
+                        PFN_vkGetDeviceProcAddr g) { accepted_fd = c->enabledExtensionCount == 2; }
 PFN_vkVoidFunction wsi_proc(const char *n) { return NULL; }
 
 enum { WIDTH = 1920, HEIGHT = 1080, BYTES = WIDTH * HEIGHT * 4 };
@@ -108,8 +109,48 @@ static void frame(uint32_t pitch)
                            .imageOffset = {0, 8, 0}, .imageExtent = {WIDTH, HEIGHT, 1}};
     CmdCopyImageToBufferNoMutable(NULL, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &r);
 }
+static VkResult make_device(VkPhysicalDevice p, const VkDeviceCreateInfo *c,
+                            const VkAllocationCallbacks *a, VkDevice *d)
+{
+    calls++;
+    assert(c->enabledExtensionCount == 1 || c->enabledExtensionCount == 2);
+    if (c->enabledExtensionCount == 2) {
+        assert(!strcmp(c->ppEnabledExtensionNames[1], VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME));
+        requested_fd++;
+        if (refuse_fd) return VK_ERROR_EXTENSION_NOT_PRESENT;
+    }
+    *d = dev;
+    return VK_SUCCESS;
+}
+static PFN_vkVoidFunction instance_proc(VkInstance i, const char *name)
+{
+    return !strcmp(name, "vkCreateDevice") ? (PFN_vkVoidFunction)make_device : NULL;
+}
+static void test_direct(void)
+{
+    VkDevice d;
+    const char *ext[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME};
+    VkDeviceCreateInfo info = {.sType=VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+                               .enabledExtensionCount=1, .ppEnabledExtensionNames=ext};
+    next_gipa = instance_proc;
+    want_wsi = 1;
+    setenv("QUEST1_WSI_DIRECT", "0", 1);
+    assert(CreateDeviceTrampoline(NULL, &info, NULL, &d) == VK_SUCCESS);
+    assert(calls == 1 && !requested_fd && !accepted_fd);
+    setenv("QUEST1_WSI_DIRECT", "1", 1);
+    assert(CreateDeviceTrampoline(NULL, &info, NULL, &d) == VK_SUCCESS);
+    assert(calls == 2 && requested_fd == 1 && accepted_fd && info.enabledExtensionCount == 1);
+    refuse_fd = 1;
+    assert(CreateDeviceTrampoline(NULL, &info, NULL, &d) == VK_SUCCESS);
+    assert(calls == 4 && requested_fd == 2 && !accepted_fd);
+    info.enabledExtensionCount = 2; // never drop an extension the application requires
+    assert(CreateDeviceTrampoline(NULL, &info, NULL, &d) == VK_ERROR_EXTENSION_NOT_PRESENT);
+    assert(calls == 5 && requested_fd == 3);
+    want_wsi = 0;
+}
 int main(void)
 {
+    test_direct();
     setenv("QUEST1_VKSHIM_MAX_FPS", "50", 1); // 20 ms a full-frame readback (see the end)
     down_gdpa = get_proc;
     real_create_image = create;
