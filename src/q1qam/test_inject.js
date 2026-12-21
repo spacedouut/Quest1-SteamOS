@@ -234,8 +234,9 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   q.rescan();
   const libraryCSS = injected.textContent;
   check(libraryCSS === beforePages + '.BasicUI .page-1.enter, .BasicUI .page-1.exit' +
-    ' { transition-delay: 0s !important; transition-duration: 1ms !important; }',
-    'shorten the paired page fades while retaining transition events');
+    ' { transition-delay: 0s !important; transition-duration: 1ms !important; }' +
+    '.BasicUI .page-1.exit * { pointer-events: none !important; }',
+    'keep page transition events and suppress hits only within the exiting page');
   const barStyles = new Set();
   const makeBar = () => ({
     createElement() { return { ownerDocument: this, remove() { barStyles.delete(this); this.isConnected = false; } }; },
@@ -261,6 +262,19 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   barDoc = makeBar();
   q.rescan();
   check(barStyles.size === 1 && !barStyles.has(barStyle), 'follow a replaced dashboard bar');
+  const pulse = { selectorText: '.BasicUI .tile-1.gpfocus::after', style: { animationDuration: '1s',
+    animationIterationCount: '1', opacity: '0.8', transitionProperty: 'opacity', transitionDuration: '0.3s' } };
+  const mainDoc = view.document;
+  view.document = { ...mainDoc, styleSheets: [{ cssRules: [tileRule, { ...pulse, selectorText: '.other.gpfocus::after' },
+    { ...pulse, style: { ...pulse.style, animationIterationCount: 'infinite' } }] }] };
+  q.rescan();
+  check(injected.textContent === tileOnly, 'ignore unrelated or repeating highlights');
+  view.document = { ...mainDoc, styleSheets: [{ cssRules: [pulse, tileRule, barButton, highlight] }] };
+  q.rescan();
+  check(injected.textContent === tileOnly +
+    '.BasicUI .tile-1::after { animation: none !important; transition-duration: 0s !important; }',
+    'stop only the known focus pulse on the matched tile');
+  view.document = mainDoc;
   q.deinit();
   check(!barStyles.size, 'remove the dashboard bar override on teardown');
   check(!injected, 'remove the focus rule on reinjection');

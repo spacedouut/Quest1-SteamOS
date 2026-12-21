@@ -464,9 +464,12 @@
               /^[\w-]+$/.test(r.selectorText.slice(prefix.length)) && r.style.opacity === '0' &&
               r.style.pointerEvents === 'none' && r.style.transform === 'scale(0.95)' &&
               r.style.transitionProperty === s.transitionProperty && r.style.transitionDuration === '0.2s');
+            // Home's children can override their parent's pointer-events:
+            // none and intercept input until Steam unmounts the invisible page.
             if (exit)
               pageCSS = '.BasicUI ' + sel + ', .BasicUI ' + exit.selectorText +
-                ' { transition-delay: 0s !important; transition-duration: 1ms !important; }';
+                ' { transition-delay: 0s !important; transition-duration: 1ms !important; }' +
+                '.BasicUI ' + exit.selectorText + ' * { pointer-events: none !important; }';
           }
           // The bar uses the same stylesheet, but has a separate document.
           // Match its button and highlight together here to avoid scanning a
@@ -514,6 +517,14 @@
           tile = sel.slice(0, -'.Focusable:focus'.length);
           tileCSS = sel + ' { animation: none !important; }' +
             tile + instant;
+          // Gamepad focus also pulses a separate layer for a second after
+          // navigation. Keep Steam's final opacity and the focus outline.
+          const pulse = tile + '.gpfocus::after';
+          const layer = paired(i - 3, r => r.selectorText === pulse)?.style;
+          if (layer?.animationDuration === '1s' && layer.animationIterationCount === '1' &&
+              layer.opacity === '0.8' && layer.transitionProperty === 'opacity' &&
+              layer.transitionDuration === '0.3s')
+            tileCSS += tile + '::after { animation: none !important; transition-duration: 0s !important; }';
         }
       }
       const badgeCSS = tile && badge ? tile + ' ' + badge + instant : '';

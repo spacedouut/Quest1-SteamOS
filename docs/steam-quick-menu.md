@@ -511,5 +511,93 @@ enabled. The first DOM change on Home took 771–1433 ms, so a shorter transitio
 alone cannot guarantee a fast return. The trial applied the timing to the page
 class. The patch limits it to the two active transition selectors. Checked the
 generated rules against the running client's sheets using a detached document.
-The dashboard was hidden before the final navigation run, so the narrower
-override still needs a live retest. Left the tile highlight unchanged.
+The dashboard hid before the last run of this trial. The following tests
+cover the narrower override and the controller highlight separately.
+
+### Page transitions and controller focus on the headset (2026-12-21)
+
+Repeated navigation with controller focus active. The focused tile has a
+second animation on its ::after layer. It takes a second to fade from opacity
+1 to 0.8. Match the single iteration, duration, final opacity and transition
+on the known focus tile. Keep Steam's final style. The main document still
+has one static outline. In a page-only then page-plus-highlight trial the
+number of CEF OnPaint starts across Steam windows fell from 23 to 16 on the
+way to Library and 31 to 14 on the way back.
+
+Reloaded the UI with the paired page rules and static highlight together.
+The focus layer reported opacity 0.8, no animation and transition duration
+0s. The dashboard buttons still had immediate feedback. One focused tile
+and one full-width page remained on each route. Each transition delivered
+its end event. Timings in ms from immediately before navigation, minimum
+panel brightness. The centre hit test looks for an element belonging to
+the incoming page at (640,360). It does not click a game or measure when
+the pixels reached the headset.
+
+| Route | Last opacity transitionend | Centre hit | CEF paints |
+| --- | ---: | ---: | ---: |
+| Library before | 1521 | 1534 | 27 |
+| Library after | 935 / 710 | 1426 / 1249 | 14 / 17 |
+| Home before | 1931 | 1944 | 34 |
+| Home after | 1584 / 1480 | 1608 / 1509 | 17 / 13 |
+
+The earlier transition end overstates how quickly Library can be used.
+On both visits another half second passed before the centre hit the new
+page. Home takes longer to build its first DOM but passes the hit test
+almost as soon as the transition ends.
+
+### Dashboard scheduling during menu opens (2026-12-21)
+
+The main Steam VR windows, including the quick menu popup, belong to Steam's
+SharedJSContext in steamwebhelper. Its GPU process ran with --use-angle=vulkan.
+The separate SteamVR dashboard browser vrwebhelper had -forceOnPaint=cpu and
+nice 15. The SteamUI CPU groups both had 4096 shares. The UI renderer main
+thread was on CPU 7. Monado had a FIFO 99 thread and vrcompositor's RenderThread
+used RR 50, despite the normal scheduling class of their process leaders.
+
+During a six-second dashboard sample the load average was around 8 but
+/proc/stat gave 27% CPU busy overall and 19% on CPU 7. Tracking used 84%
+of one core. Xvfb, q1-handviz, q1-ptprovider, q1-camoverlay and q1-perfhud
+together used about 1% of one core. Several hardware threads were in state
+D, including the display and syncboss SPI waits. A high load average alone
+does not diagnose starvation. During five quick settings opens, the Steam
+UI thread ran for 393–512 ms and waited 28–122 ms. The dashboard renderer
+waited 142–384 ms. These schedstat deltas overlap and include time until
+the visibility poll returned, which can follow the actual visibility event.
+
+Temporarily changed all normal-class vrwebhelper threads together between
+nice 15 and 0. Six opens per setting per session, minimum brightness, in
+pairs of inverse sequences. Medians in ms. Visibility is the Chromium event,
+not headset presentation. Wait is the dashboard renderer's main thread.
+
+| Session | Nice 15 visible | Nice 0 visible | Nice 15 wait | Nice 0 wait |
+| --- | ---: | ---: | ---: | ---: |
+| Before UI reload | 494 | 442 | 314 | 263 |
+| After UI reload with new page and focus rules | 356 | 471 | 92 | 171 |
+
+The difference changed sign, so keep nice 15. All changed threads were
+restored. MDSS interrupts stayed at 71.5–72.1/s. This measures display
+cadence only. The headset's logging was off, so there are no per-frame
+warp or compositor drop figures for these trials. Verified all six tabs,
+selected Quest, reopened to the same tab and restored the original selection.
+
+### Prevent outgoing Home tiles from intercepting Library input (2026-12-21)
+
+At 668 ms Library was fully opaque, yet the centre hit an element inside
+Home. Home had opacity 0 and pointer-events none. Its descendants explicitly
+set pointer-events auto and still won the hit test until 1163 ms. Applied
+pointer-events none to descendants of the matched exiting page only. The
+next navigation reached full opacity at 692 ms and passed the hit test at
+704 ms. The return to Home still worked.
+
+After deployment, checked a five by three grid on the first fully opaque
+frame observed by requestAnimationFrame. On two trips to Library and back,
+all 15 points belonged to the incoming page each time while the previous
+page was still mounted in its exit state. The centre hit after the grid
+check took 892 and 733 ms for Library, 1519 and 1369 ms for Home.
+
+Repeated with the same grid, switching only the page, exit hit testing and
+focus pulse overrides in the same session. With them enabled, Library took
+767 ms (18 paints), Home 1337 ms (14 paints). Temporarily removing them
+gave 1432 ms (30 paints) and 1881 ms (34 paints). Restored the eight main
+style rules afterwards. These are DOM hit tests and aggregate CEF paint
+counts, not controller-to-display measurements.
