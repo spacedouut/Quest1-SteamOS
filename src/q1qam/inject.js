@@ -84,10 +84,40 @@
   const findModules = async () => {
     const urls = [...new Set(performance.getEntriesByType('resource').map((e) => e.name)
       .filter((u) => /^https:\/\/steamloopback\.host\/(chunk~[0-9a-f]+|library)\.js(\?|$)/.test(u)))];
-    const texts = await Promise.all(urls.map((u) => fetch(u).then((r) => r.text()).catch(() => '')));
-    const at = texts.findIndex((t) => t.includes('QuickAccessMenuBrowserView') && t.includes('QuickAccess-Menu'));
+    // The first scan reads tens of MB. Remember just the two module paths.
+    // Treat them as hints into this session's loaded resources, never as URLs to fetch.
+    const hintKey = 'q1qam.modules.v1';
+    const paths = urls.map(u => new URL(u).pathname);
+    let hints = [];
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(hintKey));
+      if (Array.isArray(saved) && saved.length === 2) hints = saved.map(p => paths.indexOf(p));
+    } catch { /* storage unavailable */ }
+    const read = u => fetch(u).then(r => r.text()).catch(() => '');
+    const isMenu = t => t.includes('QuickAccessMenuBrowserView') && t.includes('QuickAccess-Menu');
+    // Check the dialog module through its loaded exports. Only the menu needs source text.
+    const findButton = async k => {
+      const ns = await import(urls[k]);
+      return Object.values(ns).find(v => {
+        try { return v && v.render && /DialogButton[^]*Secondary/.test(v.render.toString()); } catch { return false; }
+      }) || null;
+    };
+    let [at, dialog] = hints;
+    let menu, DialogButton = null;
+    if (at >= 0 && dialog >= 0) {
+      menu = await read(urls[at]);
+      if (isMenu(menu)) {
+        try { DialogButton = await findButton(dialog); } catch { /* fall back to scanning */ }
+      }
+    }
+    let texts;
+    if (!DialogButton) {
+      texts = await Promise.all(urls.map((u, k) => k === at && menu ? menu : read(u)));
+      at = texts.findIndex(isMenu);
+      menu = texts[at];
+    }
     if (at < 0) return 'found QAM: no (module, ' + urls.length + ' chunks)';
-    const url = urls[at], src = texts[at];
+    const url = urls[at], src = menu;
     const imports = new Map(); // a name the module uses -> [the chunk it comes from, its export there]
     for (const m of src.matchAll(/import\{([^}]*)\}from"([^"]+)"/g)) {
       const file = new URL(m[2], url).href;
@@ -125,23 +155,23 @@
       if (typeof make === 'function' && c) Row = make(c);
     }
     const mB = src.match(new RegExp('\\((' + I + '),\\{onActivate:\\(\\)=>' + I + '\\.Settings\\(' + Q + 'System' + Q + '\\),bottomSeparator'));
-    let Toggle = null, Slider = null, DialogButton = null;
+    let Toggle = null, Slider = null;
     try {
       const mT = src.match(new RegExp('\\((' + I + '),\\{checked:' + I + ',onChange:'));
       Toggle = mT ? await get(mT[1]) : null;
       const mSl = src.match(new RegExp('\\(0,' + I + '\\.jsx\\)\\((' + I + '),\\{className:' + I + ',label:(?:\\(0,' + I + '\\.' + I + '\\)|' + I + ')\\(' + Q + '#QuickAccess_Tab_Perf_LimitFrameRate' + Q));
       Slider = mSl ? await get(mSl[1]) : null;
     } catch (e) { note('led components:', e.message); }
-    // Steam's DialogButton (secondary): the export whose render adds the "DialogButton" and "Secondary" classes
-    try {
-      for (let k = 0; k < urls.length && !DialogButton; k++) {
+    if (!DialogButton) {
+      for (let k = 0; k < urls.length; k++) {
         if (!texts[k].includes('DialogButton') || !texts[k].includes('Secondary')) continue;
-        const ns = await import(urls[k]);
-        DialogButton = Object.values(ns).find((v) => {
-          try { return v && v.render && /DialogButton[^]*Secondary/.test(v.render.toString()); } catch (e) { return false; }
-        }) || null;
+        try { DialogButton = await findButton(k); } catch (e) { note('button:', e.message); }
+        if (DialogButton) {
+          try { window.localStorage.setItem(hintKey, JSON.stringify([paths[at], paths[k]])); } catch { /* optional */ }
+          break;
+        }
       }
-    } catch (e) { note('button:', e.message); }
+    }
     return { how: 'modules', React, jsx, jsxs: jsxRt.jsxs, Focusable: await get(mF[2]), Section, Row,
       Button: mB ? await get(mB[1]) : null, Toggle, Slider, DialogButton, Ye: null, memos: [] };
   };
@@ -370,10 +400,9 @@
     };
     const memoSeen = new Set(memos);
     S.swapped = [];
-    // Each repeat of the tile outline redraws the whole VR page. Keep the initial
-    // pulse and let Steam's static focus outline take over after it.
-    // Hidden VR windows can advance the animation without firing animationstart.
-    // Inspect each sheet once and override just the repeat count of the outline.
+    // Use Steam's static focus outline from the first paint. The animated one
+    // starts transparent and keeps redrawing the whole VR page after the pointer stops.
+    // Match only the known tile rule. Hidden windows can skip animationstart.
     let focusDoc, focusStyle;
     let seenSheets;
     const watchFocus = doc => {
@@ -398,7 +427,11 @@
               s.animationIterationCount !== '1, 1, 20' || s.animationDuration !== '0.4s, 0.4s, 1.2s' ||
               s.animationDelay !== '0s, 0s, 0.4s') continue;
           focusStyle = doc.createElement('style');
-          focusStyle.textContent = sel + ' { animation-iteration-count: 1 !important; }';
+          // The pointer removes .Focusable. Shorten the tile's scale, filter and shadow
+          // in both directions without changing the final appearance or its children.
+          const tile = sel.slice(0, -'.Focusable:focus'.length);
+          focusStyle.textContent = sel + ' { animation: none !important; }' +
+            tile + ' { transition-duration: 80ms !important; }';
           doc.head.append(focusStyle);
           return;
         }

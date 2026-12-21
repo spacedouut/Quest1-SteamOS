@@ -316,3 +316,28 @@ animations, wake and the five-second watchdog release rates the injector set to 
 The injector tests simulate the four layers, navigation and a change of playback rate.
 The updated injector loaded in the headset's library view. The automatic match still
 needs a fresh setup session on hardware.
+
+## 2026-12-21: Library feedback and startup work
+
+The injector now stores two Steam module pathnames in local storage under `q1qam.modules.v1`.
+On a repeat load it looks for those paths among the current Steam UI resources, reads the
+menu source and checks the dialog component's exports. Only the current page's resource URLs
+are used. A missing or stale hint, a changed export or unavailable storage falls back to the
+full scan. The existing webpack path is unchanged.
+
+Timed the module finder separately on the headset. The full scan read 63 files in 1208 ms.
+Reading both modules took 407 and 409 ms. Reusing the loaded dialog exports and reading just
+the menu source took 350, 451 and 418 ms. All seven component checks passed in each run.
+This work runs when attaching to a new UI context, not each time the menu opens.
+
+The Library now uses Steam's static 2 px outline on focus. Pointer input removes the
+`.Focusable` class, so that rule alone had little effect during pointer sweeps. For the tile
+class identified by the same selector and timing checks, the injector also reduces the scale,
+shadow and filter transitions to 80 ms in both directions. No descendant rule is added.
+The injector removes the stylesheet on teardown. Verified 19 matching tiles on the Quest 1.
+
+With the panels on at minimum brightness, a CDP mouse move between visible tiles started six
+transitions on the old and new selection. In four sets of three moves (400, 80, 80, 400 ms
+CSS duration), the median sum of event dispatch and waiting for the running transitions to
+finish was 488 ms at 400 and 191 ms at 80. This measures browser animation completion. It
+excludes the gap between the two CDP commands and the time from the last paint to scanout.

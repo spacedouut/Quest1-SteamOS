@@ -79,7 +79,12 @@ static void barrier(VkCommandBuffer cb, VkPipelineStageFlags a, VkPipelineStageF
 static void blit(VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage target, VkImageLayout tl,
                  uint32_t count, const VkImageBlit *c, VkFilter filter)
 {
-    assert(filter == VK_FILTER_NEAREST && c->srcOffsets[0].y == 8 && c->srcOffsets[1].y == HEIGHT + 8);
+    assert(filter == VK_FILTER_NEAREST && c->srcOffsets[0].y == 8);
+    if (c->srcOffsets[1].x != WIDTH) {
+        assert(target == staged && c->srcOffsets[1].x == 450 && c->srcOffsets[1].y == 1024 + 8);
+        return;
+    }
+    assert(c->srcOffsets[1].y == HEIGHT + 8);
     if (target == linear) {
         assert(c->dstOffsets[0].y == 0 && c->dstOffsets[1].y == HEIGHT);
         blits++;
@@ -194,6 +199,11 @@ int main(void)
     fps_last = fps_now() - 2;
     frame(0);
     assert(fps_tokens == 7);
+    // A menu-sized read from a full backing image still blits, without using page credits.
+    VkBufferImageCopy menu = {.imageSubresource = {1, 0, 0, 1},
+                              .imageOffset = {0, 8, 0}, .imageExtent = {450, 1024, 1}};
+    CmdCopyImageToBufferNoMutable(NULL, src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &menu);
+    assert(fps_tokens == 7 && copies == 9);
     fps_tokens = 0;
     fps_last = fps_now();
     // Four more frames at 50/s need four slots (20 ms each).

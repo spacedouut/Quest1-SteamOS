@@ -19,7 +19,11 @@ def test_steam_gpu_queue(root, tmp_path):
     path.write_text(launcher.replace('exec "$@"', 'unset LD_PRELOAD LD_LIBRARY_PATH\nexec "$@"'), encoding="utf-8")
     # Keep the real export and exec. The stub only reads what the GPU process inherits.
     stub = 'echo "$QUEST1_VKSHIM_MAX_INFLIGHT $QUEST1_VKSHIM_LINEAR_READBACK $QUEST1_VKSHIM_MEM_CACHE $QUEST1_VKSHIM_MAX_FPS $1"'
-    env = dict(os.environ, QUEST1_VKSHIM_MAX_INFLIGHT="4")
-    run = subprocess.run([sh, str(path), sh, "-c", stub, "stub", "gpu process"], env=env,
-                         text=True, capture_output=True, check=True, timeout=5)
-    assert run.stdout.strip() == "2 1 1 6 gpu process"
+    for override, expected in [(None, "16"), ("6", "6"), ("0", "0")]:
+        env = dict(os.environ, QUEST1_VKSHIM_MAX_INFLIGHT="4")
+        env.pop("QUEST1_STEAM_PAGE_FPS", None)
+        if override is not None:
+            env["QUEST1_STEAM_PAGE_FPS"] = override
+        run = subprocess.run([sh, str(path), sh, "-c", stub, "stub", "gpu process"], env=env,
+                             text=True, capture_output=True, check=True, timeout=5)
+        assert run.stdout.strip() == f"2 1 1 {expected} gpu process"

@@ -71,6 +71,29 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(out.includes('dialog button true'), 'dialog button: ' + out);
   check(out.includes('menu false'), 'the menu is found only when rendered: ' + out);
 
+  // Reloads should only read the menu source. Never fetch a URL supplied by storage.
+  let hint;
+  const storage = { getItem: () => hint, setItem: (_, v) => { hint = v; } };
+  const reload = async (expected, localStorage = storage) => {
+    const reads = [];
+    const result = await run(all, { [QAM]: {}, [LIB]: libNs, [DLG]: dlgNs }, {
+      window: { localStorage },
+      fetch: async u => { reads.push(u); return { text: async () => all[u.slice(BASE.length)] }; },
+    });
+    check(result.includes('dialog button true'), 'found dialog on reload');
+    check(reads.length === expected.length && expected.every(f => reads.includes(BASE + f)), 'scan: ' + reads);
+  };
+  await reload([QAM, LIB, DLG]);
+  await reload([QAM]);
+  hint = JSON.stringify(['/library.js', 'https://invalid.example/']);
+  await reload([QAM, LIB, DLG]);
+  hint = JSON.stringify(['/' + LIB.split('?')[0], '/' + DLG.split('?')[0]]);
+  await reload([QAM, LIB, DLG]);
+  await reload([QAM]);
+  hint = JSON.stringify(['/' + QAM.split('?')[0], '/' + LIB.split('?')[0]]);
+  await reload([QAM, LIB, DLG]);
+  await reload([QAM, LIB, DLG], { getItem() { throw Error(); }, setItem() { throw Error(); } });
+
   // The main VR window has its own CSSAnimation class. Only its full-page background should stop.
   const frames = [{ offset: 0, backgroundPositionX: '0%', backgroundPositionY: '0%' },
     { offset: 1, backgroundPositionX: '100%', backgroundPositionY: '100%' }];
@@ -105,8 +128,9 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(!injected, 'leave unrelated animations alone');
   view.document.styleSheets.push({ cssRules: [tileRule] });
   q.rescan();
-  check(injected?.textContent === tileRule.selectorText + ' { animation-iteration-count: 1 !important; }',
-    'shorten the repeat on the focused tile only');
+  check(injected?.textContent === tileRule.selectorText + ' { animation: none !important; }' +
+    '.BasicUI .tile-1 { transition-duration: 80ms !important; }',
+    'static focus outline and short pointer transitions on the same tile only');
   q.deinit();
   check(!injected, 'remove the focus rule on reinjection');
   delete view.document.styleSheets;

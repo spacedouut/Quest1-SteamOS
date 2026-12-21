@@ -573,6 +573,9 @@ static VkImage rb_direct(VkDevice d, VkFormat fmt, VkBuffer dst, const VkBufferI
 // low-priority ring finishes them: ~19 a second, ~14 ms of GPU each, which next to vrcompositor and Monado
 // fills the GPU (2026-12-21, docs/steam-gpu.md). A token bucket here holds those readbacks to N a second; the
 // burst covers short menu transitions after quiet time. Keep the limiter independent of the resource locks.
+// Only pace the large dashboard. The 450x1536 quick menu and 450x1200 side menu
+// shared its credits despite being separate views. Keep linear readback for both.
+#define PAGE_MIN_PIXELS (1280u * 720u)
 static const double fps_burst = 8.0;
 static pthread_once_t fps_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t fps_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -635,9 +638,9 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer 
 	bool direct = false, frame = false;
 	VkImage st = VK_NULL_HANDLE;
 	if (s >= 0 && e.w && (uint64_t)e.w * e.h >= RB_MIN_PIXELS && n >= 1 && n <= 4) {
-		// A small region read from a large image is not a page paint.
+		// Check the copied region, since the backing image can be larger than the view.
 		for (uint32_t k = 0; k < n; k++)
-			frame |= (uint64_t)r[k].imageExtent.width * r[k].imageExtent.height >= RB_MIN_PIXELS;
+			frame |= (uint64_t)r[k].imageExtent.width * r[k].imageExtent.height >= PAGE_MIN_PIXELS;
 		bool ok = true;
 		for (uint32_t k = 0; k < n; k++)
 			ok &= r[k].imageSubresource.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && r[k].imageSubresource.mipLevel == 0 &&

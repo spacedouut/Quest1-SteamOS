@@ -11,6 +11,35 @@ GL implementation parts: (gl=egl-angle,angle=vulkan)
 GL_RENDERER: ANGLE (Qualcomm, Vulkan 1.1.128 (Adreno (TM) 540 (0x05040001)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.555.0)
 ```
 
+## 2026-12-21: prioritise Steam navigation
+
+The six-per-second limit below saved GPU time at the expense of input feedback. Once the eight
+credits ran out, the Vulkan recording thread could wait 167 ms for a credit. A 450×1536 quick
+menu or 450×1200 side menu spent credits from the same pool as the 1920×1080 Library.
+
+The Steam GPU launcher now defaults to 16/s for copy regions at least 1280×720 pixels in area.
+Smaller views still get the fast readback path at 512×512, but no longer wait for a credit
+themselves. They can still queue behind other work on the same thread. The two-submission limit,
+GPU priority, burst size, game launchers and VR compositor settings are unchanged.
+Set `QUEST1_STEAM_PAGE_FPS=6` in the Steam service environment for lower sustained power use,
+or `0` to disable pacing. Reload Steam's web UI for a new value to take effect.
+
+On the Quest 1 with panels at minimum brightness, a translating box on the main Steam page
+produced 6.0 CEF off-screen paints/s and 184 ms median CopyOutputRequest time before the web
+UI reload. Afterwards the first run gave 13.4/s and 95 ms. A settled Library run gave 17.3/s
+and 96 ms, p90 120 ms. The short sample can include burst frames and other views. The main
+page contents changed on reload, so these are observations across sessions. They measure
+capture, not input to display. The cost is higher GPU use during sustained animation. Separate
+1.5 s KGSL samples on the new build gave 61% idle and 93% animated, with 72 and 71 display
+batches/s. Room view had 297 pickups in 10 s, median age 39.4 ms, p95 67.0 ms at pickup.
+
+The first quick settings open after reload took 1173 ms to the second animation callback after
+the popup content appeared. Repeat opens took 556 and 568 ms. The renderer main thread still
+used about half a second of CPU on each repeat. The pre-reload popup had a different number of
+elements, so the two sets of click timings are not directly comparable. Shortening a menu
+button's 500 ms colour fade alone did not reliably reduce the number of paints. Left it alone.
+See [Steam quick menu](steam-quick-menu.md) for the injector and Library changes.
+
 ## 2026-12-21: a Steam VR page frame rate cap (`QUEST1_VKSHIM_MAX_FPS`)
 
 The GPU-bound closed loop of a Steam VR page (docs/performance.md, 2026-12-03): with something
@@ -246,8 +275,8 @@ eating the headset (measurements: docs/performance.md, 2026-11-08 night):
 - `QUEST1_VKSHIM_CACHED_READBACK=1` (quest1_vkshim.c): the blob's HOST_CACHED|HOST_COHERENT memory type is
   write-combined (`test_readback`: CPU reads ~220 MB/s); it is reported without HOST_CACHED and buffers may also use
   the real cached (non-coherent) type, so ANGLE reads each frame back from cached memory (~36 -> a few ms of CPU).
-- `QUEST1_VKSHIM_MAX_FPS=6` (quest1_vkshim.c): caps full page frame readbacks at 6 a second (burst 8), so an
-  animating page does not fill the GPU next to vrcompositor and Monado (2026-12-21, first section above).
+- `QUEST1_VKSHIM_MAX_FPS` (quest1_vkshim.c) now defaults to 16 large page readbacks a second
+  with eight burst credits. The smaller VR menus bypass that limit (first section above).
 - `--force-gpu-mem-available-mb=384` (was 192): Skia keeps its scratch textures instead of allocating new 12 MB ones
   every frame.
 
