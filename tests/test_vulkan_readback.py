@@ -110,6 +110,7 @@ static void frame(uint32_t pitch)
 }
 int main(void)
 {
+    setenv("QUEST1_VKSHIM_MAX_FPS", "50", 1); // 20 ms a full-frame readback (see the end)
     down_gdpa = get_proc;
     real_create_image = create;
     real_destroy_image = destroy;
@@ -148,6 +149,20 @@ int main(void)
     assert(e->cached && destroyed == 4);
     frame(0);
     assert(blits == 3 && published == 3 && copies == 7);
+    // Refill after quiet time, independent of how long earlier driver checks took.
+    fps_last = fps_now() - 2;
+    frame(0);
+    assert(fps_tokens == 7);
+    fps_tokens = 0;
+    fps_last = fps_now();
+    // Four more frames at 50/s need four slots (20 ms each).
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    for (int i = 0; i < 4; i++)
+        frame(0);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    double ms = (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
+    assert(ms >= 70 && ms < 2000);
     return 0;
 }
 """

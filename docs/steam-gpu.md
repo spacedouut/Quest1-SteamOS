@@ -11,6 +11,49 @@ GL implementation parts: (gl=egl-angle,angle=vulkan)
 GL_RENDERER: ANGLE (Qualcomm, Vulkan 1.1.128 (Adreno (TM) 540 (0x05040001)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.555.0)
 ```
 
+## 2026-12-21: a Steam VR page frame rate cap (`QUEST1_VKSHIM_MAX_FPS`)
+
+The GPU-bound closed loop of a Steam VR page (docs/performance.md, 2026-12-03): with something
+animating on the Library page the GPU process draws as fast as its low-priority ring finishes, about
+19 frames/s. One page frame is ~14 ms of GPU (GPU process plus the browser's upload), so the GPU is
+99 % busy (13.7 ms a vsync in the kgsl trace). CEF's own frame rate setting was not in reach:
+`--off-screen-frame-rate` did nothing and `SetWindowlessFrameRate` is not imported by
+`steamwebhelper`.
+
+`quest1_vkshim.c` rate-limits the readback of a full page frame (`vkCmdCopyImageToBuffer` of a
+compressed image with a copy region of at least 512×512 pixels, the CopyOutputRequest path): `QUEST1_VKSHIM_MAX_FPS=N` in
+`steam-webhelper-gpu` allows N a second on average, with a burst of eight frames after quiet
+time so a short menu transition can start immediately. Only the recording thread waits, holding no lock. Steam's browser process
+and SteamVR do not set it.
+
+Quest 1, panels on at 1 % brightness, Library home with a 110×75 CSS pixel box translating 410 px in
+900 ms (KGSL trace, `gpu.sh`, 1.5 s windows; idle baseline in the same sessions 62-64 %,
+8.7-8.9 ms a vsync):
+
+| Page frame cap | GPU busy | steamwebhelper | browser upload | CEF paints/s (`cdptrace.py`) |
+| --- | --- | --- | --- | --- |
+| none | 99 % (13.72 ms) | 3.46 | 1.04 | 19-25 a second |
+| 8 a second | 74 % (10.34 ms) | 1.10 | 0.41 | 7.72 |
+| 7 a second | 73 % (10.15 ms) | 0.99 | 0.32 | |
+| 6 a second, three runs | 72 / 71 / 71 % (9.96 / 9.91 / 9.87 ms) | 0.82-0.84 | 0.25-0.29 | 6.30 |
+
+(`ms`: a vsync. steamwebhelper is the GPU process; the browser's upload is the other submission.)
+The earlier CSS-interval runs that left page frames at 10-15 a second also measured 74 %
+(10.29-10.34 ms a vsync), within noise of the limit. 6 a second was kept: 7 and 8 sit only
+0.3-0.5 ms under 75 %, while the idle baseline itself moved by 0.25 ms between two runs. Only the
+page's frame timing changes; its content is the same (`tests/test_vulkan_readback.py` covers the
+wait and the burst with a fake driver).
+
+The sustained tests above used an initial burst of two. That left the first 500 ms of a short
+transition with only four paints in each of three runs. With eight credits after quiet time, the
+same test gave 7, 10 and 10. These are all CEF off-screen paints, counted from the first paint
+of each trial, panels off, one 900 ms translation per trial, with at least 1.35 s quiet between
+trials. With the panels on and room view running, the updated build produced 11, 11 and 10
+paints in the first 500 ms. After the burst, a longer animation produced 6.33 paints/s and
+70% GPU busy (1.5 s KGSL sample). Sustained capture latency was still high at 261 ms median.
+The bucket refills at six a second even during the burst. A small read from a large
+image uses no credit. The wait releases the rate limiter's mutex before sleeping.
+
 ## 2026-12-21: a shorter GPU queue while Steam's Library animates
 
 The Steam GPU launcher now sets `QUEST1_VKSHIM_MAX_INFLIGHT=2`. This limits outstanding submissions,
@@ -203,6 +246,8 @@ eating the headset (measurements: docs/performance.md, 2026-11-08 night):
 - `QUEST1_VKSHIM_CACHED_READBACK=1` (quest1_vkshim.c): the blob's HOST_CACHED|HOST_COHERENT memory type is
   write-combined (`test_readback`: CPU reads ~220 MB/s); it is reported without HOST_CACHED and buffers may also use
   the real cached (non-coherent) type, so ANGLE reads each frame back from cached memory (~36 -> a few ms of CPU).
+- `QUEST1_VKSHIM_MAX_FPS=6` (quest1_vkshim.c): caps full page frame readbacks at 6 a second (burst 8), so an
+  animating page does not fill the GPU next to vrcompositor and Monado (2026-12-21, first section above).
 - `--force-gpu-mem-available-mb=384` (was 192): Skia keeps its scratch textures instead of allocating new 12 MB ones
   every frame.
 

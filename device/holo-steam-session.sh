@@ -121,13 +121,18 @@ cat > /usr/local/bin/steam-webhelper-gpu <<'EOF'
 # page 8.8-11.1 -> 18.0-20.5 fps, vrcompositor still 71.5 (2026-12-02). Taken off on 2026-11-17 for a corruption that
 # was the V4L2 shim's stale fds (fixed that day); back on 2026-12-02 with the shim logging any view of such an image
 # in another format (none seen): docs/steam-gpu.md.
+# QUEST1_VKSHIM_MAX_FPS: caps the page frames this process draws and reads back (quest1_vkshim.c). A page frame
+# costs ~14 ms of GPU; with something animating on the page Chromium draws as fast as this low-priority process
+# finishes it (~19 a second) and the GPU is 99 % busy (13.7 ms a vsync) next to vrcompositor and Monado. 6 a
+# second holds it at 71-72 %; up to eight frames can go out at once after quiet time for menu transitions.
+# Measured 2026-12-21 (docs/steam-gpu.md).
 # Extra GPU process args: QUEST1_STEAM_GPU_ARGS. See docs/steam-gpu.md.
 V=/usr/local/lib/quest1-vk-steam
 export LD_LIBRARY_PATH=$V${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
 export LD_PRELOAD=/opt/hybris/lib/libbionictls.so:$V/libquest1_vkredirect.so${LD_PRELOAD:+:$LD_PRELOAD}
 export QUEST1_VKSHIM_LINEAR_READBACK=1
 export QUEST1_VKSHIM_WSI=1 QUEST1_VKSHIM_LAYER=none QUEST1_VK_REDIRECT=$V/libvulkan.so.1 QUEST1_VKSHIM_CACHED_READBACK=1 \
-	QUEST1_VKSHIM_MAX_INFLIGHT=2 QUEST1_VKSHIM_NO_MUTABLE=1 QUEST1_VKSHIM_MEM_CACHE=1
+	QUEST1_VKSHIM_MAX_INFLIGHT=2 QUEST1_VKSHIM_NO_MUTABLE=1 QUEST1_VKSHIM_MEM_CACHE=1 QUEST1_VKSHIM_MAX_FPS=6
 exec "$@" --use-angle=vulkan --disable-angle-features=supportsExtendedDynamicState \
 	--enable-angle-features=disableFlippingBlitWithCommand --avoid_stencil_buffers \
 	--force-gpu-mem-available-mb=384 --force-gpu-mem-discardable-limit-mb=64 \

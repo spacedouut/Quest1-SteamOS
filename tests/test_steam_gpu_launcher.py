@@ -18,8 +18,8 @@ def test_steam_gpu_queue(root, tmp_path):
     # Do not preload device libraries on the host running the test.
     path.write_text(launcher.replace('exec "$@"', 'unset LD_PRELOAD LD_LIBRARY_PATH\nexec "$@"'), encoding="utf-8")
     # Keep the real export and exec. The stub only reads what the GPU process inherits.
-    stub = 'echo "$QUEST1_VKSHIM_MAX_INFLIGHT $QUEST1_VKSHIM_LINEAR_READBACK $QUEST1_VKSHIM_MEM_CACHE $1"'
+    stub = 'echo "$QUEST1_VKSHIM_MAX_INFLIGHT $QUEST1_VKSHIM_LINEAR_READBACK $QUEST1_VKSHIM_MEM_CACHE $QUEST1_VKSHIM_MAX_FPS $1"'
     env = dict(os.environ, QUEST1_VKSHIM_MAX_INFLIGHT="4")
     run = subprocess.run([sh, str(path), sh, "-c", stub, "stub", "gpu process"], env=env,
                          text=True, capture_output=True, check=True, timeout=5)
-    assert run.stdout.strip() == "2 1 1 gpu process"
+    assert run.stdout.strip() == "2 1 1 6 gpu process"

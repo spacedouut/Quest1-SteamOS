@@ -18,6 +18,7 @@
 //      QUEST1_VKSHIM_LINEAR_READBACK=1 blit full CEF frames straight into their cached host buffers
 //      QUEST1_VKSHIM_NO_MUTABLE=1 render targets without MUTABLE_FORMAT so that the blob compresses them (see below)
 //      QUEST1_VKSHIM_MEM_CACHE=1 freed device memory of 1 MB and more kept for the next allocation (see below)
+//      QUEST1_VKSHIM_MAX_FPS=N full-size readbacks (CEF page frames) at most N a second (see "page frame rate cap")
 //      QUEST1_VKSHIM_EMULATE=1 device extensions today's ANGLE requires and the blob lacks (see below)
 #define _GNU_SOURCE // program_invocation_short_name
 #include <vulkan/vk_layer.h>
@@ -566,6 +567,63 @@ static VkImage rb_image(VkDevice d, VkFormat fmt, uint32_t w, uint32_t h)
 
 static VkImage rb_direct(VkDevice d, VkFormat fmt, VkBuffer dst, const VkBufferImageCopy *r);
 
+// --- page frame rate cap (QUEST1_VKSHIM_MAX_FPS=N, set by steam-webhelper-gpu) ---------------------------------
+// Every frame of a Steam VR page is drawn in this GPU process and read back here (the full-size
+// vkCmdCopyImageToBuffer below). With something animating, Chromium draws frames as fast as this process's
+// low-priority ring finishes them: ~19 a second, ~14 ms of GPU each, which next to vrcompositor and Monado
+// fills the GPU (2026-12-21, docs/steam-gpu.md). A token bucket here holds those readbacks to N a second; the
+// burst covers short menu transitions after quiet time. Keep the limiter independent of the resource locks.
+static const double fps_burst = 8.0;
+static pthread_once_t fps_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t fps_lock = PTHREAD_MUTEX_INITIALIZER;
+static double fps_rate, fps_tokens, fps_last;
+
+static double fps_now(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+static void fps_init(void)
+{
+	const char *e = getenv("QUEST1_VKSHIM_MAX_FPS");
+	fps_rate = e ? atof(e) : 0.0;
+	if (!(fps_rate >= 1.0)) // also reject NaN and sub-Hz sleeps in the recording thread
+		fps_rate = 0.0;
+	if (fps_rate > 60.0)
+		fps_rate = 60.0;
+	fps_tokens = fps_burst;
+	fps_last = fps_now();
+}
+
+static void readback_fps_gate(void)
+{
+	pthread_once(&fps_once, fps_init);
+	if (fps_rate <= 0.0)
+		return;
+	pthread_mutex_lock(&fps_lock);
+	for (;;) {
+		double now = fps_now();
+		fps_tokens += (now - fps_last) * fps_rate;
+		if (fps_tokens > fps_burst)
+			fps_tokens = fps_burst;
+		fps_last = now;
+		if (fps_tokens >= 1.0) {
+			fps_tokens -= 1.0;
+			break;
+		}
+		double wait = (1.0 - fps_tokens) / fps_rate;
+		if (wait < 0.001)
+			wait = 0.001;
+		struct timespec req = {(time_t)wait, (long)((wait - (double)(time_t)wait) * 1e9)};
+		pthread_mutex_unlock(&fps_lock);
+		nanosleep(&req, NULL);
+		pthread_mutex_lock(&fps_lock);
+	}
+	pthread_mutex_unlock(&fps_lock);
+}
+
 static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer cb, VkImage src, VkImageLayout layout,
                                                                VkBuffer dst, uint32_t n, const VkBufferImageCopy *r)
 {
@@ -574,9 +632,12 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer 
 	int s = nm_find(src);
 	if (s >= 0)
 		e = nm_tab[s];
-	bool direct = false;
+	bool direct = false, frame = false;
 	VkImage st = VK_NULL_HANDLE;
 	if (s >= 0 && e.w && (uint64_t)e.w * e.h >= RB_MIN_PIXELS && n >= 1 && n <= 4) {
+		// A small region read from a large image is not a page paint.
+		for (uint32_t k = 0; k < n; k++)
+			frame |= (uint64_t)r[k].imageExtent.width * r[k].imageExtent.height >= RB_MIN_PIXELS;
 		bool ok = true;
 		for (uint32_t k = 0; k < n; k++)
 			ok &= r[k].imageSubresource.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && r[k].imageSubresource.mipLevel == 0 &&
@@ -589,6 +650,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer 
 			st = rb_image(e.dev, e.fmt, e.w, e.h);
 	}
 	pthread_mutex_unlock(&nm_lock);
+	if (frame)
+		readback_fps_gate();
 	static PFN_vkCmdPipelineBarrier barrier;
 	static PFN_vkCmdBlitImage copy;
 	if (st && (!barrier || !copy)) {
