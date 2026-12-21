@@ -119,6 +119,21 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   q.idleBackground(true);
   q.deinit();
   check(bg.playbackRate === 1 && !expire, 'reinjection');
+  const slide = [{ transform: 'translate(0%)' }, { transform: 'translate(-50%)' }];
+  const layers = Array.from({ length: 4 }, () => new CSSAnimation(slide));
+  const finite = new CSSAnimation(slide, 1), mixed = new CSSAnimation([slide[0], { ...slide[1], opacity: 0 }]);
+  view.document.getAnimations = () => [...layers, finite, mixed];
+  window.location = { pathname: '/routes/library/home' };
+  check(!q.idleBackground(true), 'ignore translations elsewhere');
+  window.location.pathname = '/routes/oobe/1/network';
+  check(q.idleBackground(true) && layers.every(a => a.playbackRate === 0), 'hold all four network layers');
+  check(finite.playbackRate === 1 && mixed.playbackRate === 1, 'ignore finite and mixed effects');
+  const removed = layers.pop();
+  layers[0].playbackRate = 2;
+  check(q.idleBackground(true) && removed.playbackRate === 1, 'release detached layer');
+  expire();
+  check(layers[0].playbackRate === 2 && layers.slice(1).every(a => a.playbackRate === 1), 'recover after timeout');
+  view.document.getAnimations = allAnimations;
   // Keep Steam's clock (including the reverse trip) and the off-head hold on the same animation.
   const pan = new CSSAnimation([{ backgroundPositionX: '0px', backgroundPositionY: '100%', easing: 'linear' },
     { backgroundPositionX: '100%', backgroundPositionY: '0px', easing: 'linear' }]);

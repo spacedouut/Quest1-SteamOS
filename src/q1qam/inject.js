@@ -484,22 +484,40 @@
     };
     // 2026-12-20: Steam's full-page background kept repainting off-head (1.86 cores of
     // steamwebhelper CPU, 0.21 at rate zero). CSS names change with each Steam update.
-    let background, resumeTimer;
+    // Setup uses several translating layers. Restrict the match to the network step.
+    const isSetupLayer = (w, a) => {
+      if (window.location?.pathname !== '/routes/oobe/1/network' || !(a instanceof w.CSSAnimation) ||
+          a.playState !== 'running' || a.effect?.getTiming().iterations !== Infinity) return false;
+      const keys = a.effect.getKeyframes();
+      return keys.some(k => k.transform === 'translate(0%)') && keys.every(k =>
+        k.transform?.startsWith('translate(') && Object.keys(k).every(p =>
+          ['offset', 'computedOffset', 'easing', 'composite', 'transform'].includes(p)));
+    };
+    const held = new Set();
+    let resumeTimer;
+    const release = a => {
+      held.delete(a);
+      if (a.playbackRate === 0) a.playbackRate = 1;
+    };
     const resumeBackground = () => {
       clearTimeout(resumeTimer);
-      const a = background;
-      background = null;
-      if (a?.playbackRate === 0) a.playbackRate = 1;
+      held.forEach(release);
     };
     S.idleBackground = (idle) => {
       try {
         const w = idle && window.g_PopupManager?.GetPopupForVROverlayKey?.('valve.steam.gamepadui.main')?.window;
-        const a = w && w.document.getAnimations().find(anim => isBackground(w, anim));
-        if (!a || a !== background || a.playbackRate !== 0) {
-          resumeBackground();
-          if (!a || a.playbackRate !== 1) return false;
-          background = a;
+        const matches = new Set(w ? w.document.getAnimations().filter(a => isBackground(w, a) || isSetupLayer(w, a)) : []);
+        for (const a of held) {
+          if (!matches.has(a) || a.playbackRate !== 0) release(a);
+        }
+        for (const a of matches) {
+          if (a.playbackRate !== 1) continue;
+          held.add(a);
           a.playbackRate = 0;
+        }
+        if (!held.size) {
+          clearTimeout(resumeTimer);
+          return false;
         }
         // q1qamd renews every 2 s. A disconnect must also leave the animation running.
         clearTimeout(resumeTimer);

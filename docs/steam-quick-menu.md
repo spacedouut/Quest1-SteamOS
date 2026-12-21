@@ -304,3 +304,15 @@ Checked on the headset: `found QAM: yes (modules), menu true, button true, led u
 and the user saw the tab again with its controls. Test: `src/q1qam/test_inject.js` (run by
 `tests/test_q1qam_inject.py`, needs Node.js). It runs the real `inject.js` in a vm against made-up chunks of the same
 shapes, nothing of Valve's. It fails with the old script ("Cannot read properties of undefined (reading 'push')").
+
+## 2026-12-21: pause setup backgrounds while idle
+
+On the network step of first run, four translating layers kept Steam busy with the panels
+off. Manually holding the layers reduced steamwebhelper CPU from about 205% to 45% in
+one setup session. The existing idle check now holds multiple animations. It accepts
+infinite CSS translations with a translate(0%) keyframe only on that step. Detached
+animations, wake and the five-second watchdog release rates the injector set to zero.
+
+The injector tests simulate the four layers, navigation and a change of playback rate.
+The updated injector loaded in the headset's library view. The automatic match still
+needs a fresh setup session on hardware.
