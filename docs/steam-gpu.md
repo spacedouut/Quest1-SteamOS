@@ -11,6 +11,44 @@ GL implementation parts: (gl=egl-angle,angle=vulkan)
 GL_RENDERER: ANGLE (Qualcomm, Vulkan 1.1.128 (Adreno (TM) 540 (0x05040001)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.555.0)
 ```
 
+## 2026-12-21: one transfer for a full Steam VR page readback
+
+The workaround for compressed targets (2026-12-03 in docs/performance.md) blits the root to an
+uncompressed 1920×1088 image and then copies that to Chromium's host buffer. The Adreno 540 also
+supports a nearest blit to a linear RGBA8 or BGRA8 UNORM image. For a 1920×1080 capture the driver
+reports a 7680-byte pitch, zero offset and exactly 8,294,400 bytes. Binding the linear image to the
+buffer's memory saves the second transfer and the 8,355,840-byte staging allocation. Chromium still
+waits, invalidates the non-coherent mapping and reads back the pixels. The upload to vrclient is unchanged.
+
+Only Steam's GPU launcher sets `QUEST1_VKSHIM_LINEAR_READBACK=1`. The shim checks blit support, a single
+packed region at buffer offset zero, an ordinary cached allocation bound at zero, exact size, pitch,
+memory type and layout. The source rectangle can start below row zero, but the output starts at row zero.
+An image barrier returns the linear image to GENERAL and a memory barrier publishes the write across
+aliases. Buffer destruction, memory release (including reuse by the cache) and device teardown all
+drop the binding. With no match, no free tracking slot or a driver error, the existing staging path
+still runs. Removing the export from the GPU launcher and restarting Steam restores that path.
+
+On a Quest 1 with panels off, patterned pixels in a compressed 1920×1088 source, reading rows 8–1087.
+Four rounds per format, alternating order, 24 submits with a queue wait per path per round. Elapsed
+time per submit including the wait was 2.41–2.82 ms for the installed two transfers and 1.09–1.41 ms
+for the single blit. The full output matched the input after every round. Repeated with the built shim,
+then recreated the buffers 48 times per format, alternating vkBindBufferMemory and vkBindBufferMemory2,
+source rows 0–8, explicit and implicit pitch. All 96 comparisons matched byte for byte.
+`tests/test_vulkan_readback.py` exercises the shim with a fake driver, including padding, bind failure,
+cache reuse and handle destruction.
+
+Live Library home, panels off on the same boot, 110×75 CSS pixel box translating 410 px in 900 ms,
+2.8 s Chromium traces after one second of motion. The GPU process's KGSL table had three cached
+8,294,400-byte buffers in both cases. Its 8,355,840-byte allocation disappeared with the new shim.
+Median begin-to-end CopyOutputRequest times were 28.36 and 28.59 ms before, then 23.11, 25.46,
+23.55 and 24.41 ms. The p90 ranges overlapped (32.52–32.63 and 28.22–34.12 ms). Restarting Steam
+between runs also changed memory pressure. These are off-screen captures only. Worn latency, frame
+rate and appearance remain unmeasured.
+
+During the Steam restart the old vrcompositor crashed on its Connection thread. SteamVR restarted
+automatically and the Library returned. Ten GPU page faults appeared around startup and none during
+the following checks. No second restart was needed. See the restart notes below for earlier observations.
+
 ## 2026-12-20: black after the Steam logo while the GPU node was still inaccessible
 
 On an installed Quest 1, the boot journal recorded 40 Adreno errors opening `/dev/kgsl-3d0` (permission

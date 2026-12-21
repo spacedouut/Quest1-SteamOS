@@ -15,6 +15,7 @@
 //      QUEST1_VKSHIM_LAYER (default /usr/local/lib/libVkLayer_quest1_steamvr_compat.so, "none": no layer)
 //      QUEST1_VKSHIM_WSI=1 X11 surfaces and swapchains
 //      QUEST1_VKSHIM_CACHED_READBACK=1 really cached memory for CPU readback (see "readback memory" below)
+//      QUEST1_VKSHIM_LINEAR_READBACK=1 blit full CEF frames straight into their cached host buffers
 //      QUEST1_VKSHIM_NO_MUTABLE=1 render targets without MUTABLE_FORMAT so that the blob compresses them (see below)
 //      QUEST1_VKSHIM_MEM_CACHE=1 freed device memory of 1 MB and more kept for the next allocation (see below)
 //      QUEST1_VKSHIM_EMULATE=1 device extensions today's ANGLE requires and the blob lacks (see below)
@@ -232,6 +233,8 @@ static int cached_type = -1, fake_cached_type = -1; // type 1 and type 2 on the 
 static pthread_once_t cached_once = PTHREAD_ONCE_INIT;
 static PFN_vkGetPhysicalDeviceMemoryProperties real_mem_props;
 
+static bool rb_linear_enabled;
+
 static void cached_init_types(VkPhysicalDevice pd)
 {
 	const VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, hc = VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
@@ -241,6 +244,17 @@ static void cached_init_types(VkPhysicalDevice pd)
 		get = (PFN_vkGetPhysicalDeviceMemoryProperties)down_gipa(last_instance, "vkGetPhysicalDeviceMemoryProperties");
 	VkPhysicalDeviceMemoryProperties mp;
 	get(pd, &mp);
+	const char *linear = getenv("QUEST1_VKSHIM_LINEAR_READBACK");
+	if (linear && !strcmp(linear, "1")) {
+		PFN_vkGetPhysicalDeviceFormatProperties props =
+		    (PFN_vkGetPhysicalDeviceFormatProperties)down_gipa(last_instance, "vkGetPhysicalDeviceFormatProperties");
+		if (props) {
+			VkFormatProperties bgra, rgba;
+			props(pd, VK_FORMAT_B8G8R8A8_UNORM, &bgra);
+			props(pd, VK_FORMAT_R8G8B8A8_UNORM, &rgba);
+			rb_linear_enabled = (bgra.linearTilingFeatures & rgba.linearTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
+		}
+	}
 	for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
 		VkMemoryPropertyFlags f = mp.memoryTypes[i].propertyFlags;
 		if ((f & (hv | hc | coh)) == (hv | hc) && cached_type < 0)
@@ -550,6 +564,8 @@ static VkImage rb_image(VkDevice d, VkFormat fmt, uint32_t w, uint32_t h)
 	return img;
 }
 
+static VkImage rb_direct(VkDevice d, VkFormat fmt, VkBuffer dst, const VkBufferImageCopy *r);
+
 static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer cb, VkImage src, VkImageLayout layout,
                                                                VkBuffer dst, uint32_t n, const VkBufferImageCopy *r)
 {
@@ -558,13 +574,18 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer 
 	int s = nm_find(src);
 	if (s >= 0)
 		e = nm_tab[s];
+	bool direct = false;
 	VkImage st = VK_NULL_HANDLE;
 	if (s >= 0 && e.w && (uint64_t)e.w * e.h >= RB_MIN_PIXELS && n >= 1 && n <= 4) {
 		bool ok = true;
 		for (uint32_t k = 0; k < n; k++)
 			ok &= r[k].imageSubresource.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT && r[k].imageSubresource.mipLevel == 0 &&
 			      r[k].imageSubresource.baseArrayLayer == 0 && r[k].imageSubresource.layerCount == 1;
-		if (ok)
+		if (ok && n == 1) {
+			st = rb_direct(e.dev, e.fmt, dst, r);
+			direct = st != VK_NULL_HANDLE;
+		}
+		if (ok && !direct)
 			st = rb_image(e.dev, e.fmt, e.w, e.h);
 	}
 	pthread_mutex_unlock(&nm_lock);
@@ -591,19 +612,34 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBufferNoMutable(VkCommandBuffer 
 		.image = st,
 		.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
 	};
-	barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+	barrier(cb, direct ? VK_PIPELINE_STAGE_ALL_COMMANDS_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT,
+	        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
 	VkImageBlit c[4];
 	VkBufferImageCopy rr[4];
 	for (uint32_t k = 0; k < n; k++) {
 		const VkOffset3D o = r[k].imageOffset,
 		                 e1 = {o.x + (int32_t)r[k].imageExtent.width, o.y + (int32_t)r[k].imageExtent.height, o.z + 1};
 		c[k] = (VkImageBlit){r[k].imageSubresource, {o, e1}, r[k].imageSubresource, {o, e1}};
+		if (direct) {
+			c[k].dstOffsets[0] = (VkOffset3D){0};
+			c[k].dstOffsets[1] = (VkOffset3D){(int32_t)r[k].imageExtent.width, (int32_t)r[k].imageExtent.height, 1};
+		}
 		rr[k] = r[k];
 	}
 	copy(cb, src, layout, st, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, n, c, VK_FILTER_NEAREST);
 	b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
 	b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 	b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	if (direct) {
+		// The next reader sees a buffer, so publish across aliases as well as transitioning
+		// the linear image to GENERAL for host access. ANGLE still waits and invalidates as usual.
+		b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+		b.dstAccessMask = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+		VkMemoryBarrier mem = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, NULL, b.srcAccessMask, b.dstAccessMask};
+		barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT,
+		        0, 1, &mem, 0, NULL, 1, &b);
+		return;
+	}
 	b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 	barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
 	real_copy_image_to_buffer(cb, st, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, n, rr);
@@ -688,6 +724,8 @@ static struct mc_entry *mc_find(VkDeviceMemory m)
 	}
 	return NULL;
 }
+
+#include "quest1_readback.c"
 
 //! The slot a new entry for m goes in (linear probing).
 static struct mc_entry *mc_slot(VkDeviceMemory m)
@@ -777,6 +815,7 @@ static VKAPI_ATTR void VKAPI_CALL mc_FreeMemory(VkDevice d, VkDeviceMemory m, co
 	pthread_mutex_lock(&mc_lock);
 	struct mc_entry *e = mc_find(m);
 	if (e && !e->cached) {
+		rb_forget(d, VK_NULL_HANDLE, m);
 		int same = 0;
 		for (uint32_t i = 0; i < MC_SLOTS; i++)
 			same += mc_tab[i].m != VK_NULL_HANDLE && mc_tab[i].cached && mc_tab[i].dev == d &&
@@ -838,6 +877,12 @@ static PFN_vkVoidFunction mem_cache_proc(const char *name, PFN_vkVoidFunction ne
 		real = (__typeof__(real))next;                                                                         \
 		return (PFN_vkVoidFunction)fn;                                                                         \
 	}
+	if (no_mutable() && cached_readback() && getenv("QUEST1_VKSHIM_LINEAR_READBACK")) {
+		W("vkBindBufferMemory", rb_bind, rb_BindBufferMemory)
+		W("vkBindBufferMemory2", rb_bind2, rb_BindBufferMemory2)
+		W("vkBindBufferMemory2KHR", rb_bind2_khr, rb_BindBufferMemory2KHR)
+		W("vkDestroyBuffer", rb_destroy, rb_DestroyBuffer)
+	}
 	W("vkAllocateMemory", mc_real_alloc, mc_AllocateMemory)
 	W("vkFreeMemory", mc_real_free, mc_FreeMemory)
 	W("vkMapMemory", mc_real_map, mc_MapMemory)
@@ -852,6 +897,7 @@ static PFN_vkVoidFunction mem_cache_proc(const char *name, PFN_vkVoidFunction ne
 void shim_device_destroyed(VkDevice device)
 {
 	pthread_mutex_lock(&mc_lock);
+	rb_forget(device, VK_NULL_HANDLE, VK_NULL_HANDLE);
 	for (uint32_t i = 0; i < MC_SLOTS; i++) {
 		struct mc_entry *e = &mc_tab[i];
 		if (e->m != VK_NULL_HANDLE && e->dev == device) {
