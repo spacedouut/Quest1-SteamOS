@@ -205,6 +205,22 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(injected.textContent === tileOnly +
     '.BasicUI .row-name { transition-delay: 0s !important; transition-duration: 80ms !important; }',
     'discover the title even when its stylesheet loads after the tile');
+  const baseCSS = injected.textContent;
+  const badge = { selectorText: '.badge', style: { borderRadius: '20px', display: 'flex',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)', backdropFilter: 'blur(100px)' } };
+  const glow = { selectorText: '.glow', style: { transitionProperty: 'opacity', transitionDuration: '0.4s',
+    transitionTimingFunction: 'ease-in-out', position: 'absolute', zIndex: '-1', width: '10px', height: '30px',
+    opacity: '0' } };
+  const showGlow = { selectorText: '.gpfocuswithin ~ .glow, :hover ~ .glow, .glow.active', style: { opacity: '0.5' } };
+  view.document.styleSheets.push({ cssRules: [glow, { ...showGlow, style: { opacity: '1' } },
+    { ...badge, style: { ...badge.style, backdropFilter: 'none' } }] });
+  q.rescan();
+  check(injected.textContent === baseCSS, 'leave unrelated backgrounds and opacity transitions alone');
+  view.document.styleSheets.push({ cssRules: [badge, showGlow, glow] });
+  q.rescan();
+  check(injected.textContent === baseCSS +
+    '.BasicUI .tile-1 .badge { transition-duration: 80ms !important; }' +
+    '.BasicUI .glow { transition-duration: 80ms !important; }', 'shorten only the tile badge and row glow');
   q.deinit();
   check(!injected, 'remove the focus rule on reinjection');
   delete view.document.styleSheets;

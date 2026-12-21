@@ -396,3 +396,27 @@ and the close command.
 The change removes work after the first frame. The first upload varied too much to
 claim a faster open. OpenVR reported the overlay visible before that upload in all six
 trials. Neither the visible flag nor the upload measures when the panels show new pixels.
+
+## 2026-12-21 — finish the Library badge and glow with the tile
+
+Steam continues updating the VR Library after the 80 ms tile transition finishes.
+The small badge inside the tile fades in over 600 ms and a glow in the row fades over
+400 ms. The injector now shortens both opacity effects to 80 ms in the main VR window.
+It finds the badge by its shape and backdrop and scopes it to the existing tile selector.
+The glow needs both the hidden style and the matching hover and focus rule.
+
+On the same Quest 1 at minimum brightness, sent four pointer moves to Library tiles
+2, 3, 2 and 1 about 205 ms apart. Counted CEF OnPaint starts across Steam windows
+through 1.4 s after the final move. The last paint time is relative to the return of
+the final move command. The first tile was focused and animations had stopped at the
+end of every trial.
+
+| Rules | Paints per run | Last paint start (ms) |
+| --- | --- | --- |
+| Existing | 30, 29 | 882, 855 |
+| Both fades shortened, tested before and after the existing pair | 17, 20 | 319, 430 |
+| Installed, after web UI reload | 23, 18, 18, 18, 18, 20 | 1338, 318, 429, 380, 358, 390 |
+
+After reload, all 19 badges and 19 glows had a computed 80 ms duration. The first
+run after reload had a late paint. The trace includes other Steam views, so it cannot
+identify the cause of that outlier or measure pointer-to-display latency.

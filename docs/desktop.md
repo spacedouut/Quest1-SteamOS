@@ -71,8 +71,13 @@ Everything above is the same, except gamescope:
   `q1-wait-dashboard`). Not yet measured on the headset.
 - Memory: with Steam, SteamVR and the tracking running, Plasma and an app push the headset deep into swap; the
   desktop and the dashboard then stall (see the Performance section of docs/todo.md).
-- Everything in the desktop is drawn by llvmpipe (no GL driver for the Adreno outside libhybris), except the Flatpak
-  Chromium, which draws through Vulkan ("Chromium: the GPU and hardware video" below).
+- The nested desktop uses software rendering by default. On 2026-12-21, with a separate
+  1280×800 Xvfb, the same KWin binary, no new privileges and no Steam graphics environment,
+  KWin's supportInformation reported X11WindowedBackend with QPainter compositing.
+  Both glxinfo -B and es2_info reported llvmpipe on that display and on Steam's Xvfb.
+  This was an isolated KWin test without Plasma's other services. Apps can select their own
+  paths, including [Steam's VR UI](steam-gpu.md) and Flatpak Chromium (below). q1desktop
+  uses Vulkan for the final overlay even when the desktop itself renders on the CPU.
 - The keyboard types through the X keymap: characters missing from kwin's layout can't be typed.
 - Discover installs Flatpaks system-wide, through flatpak's system helper and polkit. SteamOS's rule allows it to wheel
   members in an active local session; here steamos has no seat session and is not in wheel, so our polkit rule

@@ -416,17 +416,17 @@
     // Use Steam's static focus outline from the first paint. The animated one
     // starts transparent and keeps redrawing the whole VR page after the pointer stops.
     // Match only the known tile rule. Hidden windows can skip animationstart.
-    let focusDoc, focusStyle, tileCSS, titleCSS;
+    let focusDoc, focusStyle, tileCSS, titleCSS, tile, badge, glowCSS;
     let seenSheets;
     const watchFocus = doc => {
       if (focusDoc !== doc) {
         focusStyle?.remove();
         focusStyle = undefined;
-        tileCSS = titleCSS = '';
+        tileCSS = titleCSS = tile = badge = glowCSS = '';
         focusDoc = doc;
         seenSheets = new WeakSet();
       }
-      if (!doc || (tileCSS && titleCSS && focusStyle?.isConnected)) return;
+      if (!doc || (tileCSS && titleCSS && badge && glowCSS && focusStyle?.isConnected)) return;
       for (const sheet of doc.styleSheets || []) {
         if (seenSheets.has(sheet)) continue;
         let rules;
@@ -437,6 +437,19 @@
           const sel = rule.selectorText;
           if (!sel) continue;
           const s = rule.style;
+          // A tile's badge and its row's glow keep the entire VR texture updating
+          // for 600 and 400 ms respectively after the tile itself has settled.
+          if (!badge && /^\.[\w-]+$/.test(sel) && s.borderRadius === '20px' && s.display === 'flex' &&
+              s.backgroundColor === 'rgba(0, 0, 0, 0.7)' && s.backdropFilter === 'blur(100px)')
+            badge = sel;
+          if (!glowCSS && /^\.[\w-]+$/.test(sel) && s.transitionProperty === 'opacity' &&
+              s.transitionDuration === '0.4s' && s.transitionTimingFunction === 'ease-in-out' &&
+              s.position === 'absolute' && s.zIndex === '-1' && s.width === '10px' && s.height === '30px' &&
+              s.opacity === '0') {
+            const prefix = '.gpfocuswithin ~ ' + sel + ', :hover ~ ' + sel + ', ' + sel + '.';
+            if (Array.from(rules).some(r => r.selectorText?.startsWith(prefix) && r.style.opacity === '0.5'))
+              glowCSS = '.BasicUI ' + sel + ' { transition-duration: 80ms !important; }';
+          }
           // The title under a Library row starts moving 140 ms after hover.
           // Require both its hidden style and Steam's matching reveal selector.
           if (!titleCSS && /^\.[\w-]+$/.test(sel) && s.height === '52px' && s.paddingTop === '14px' &&
@@ -455,12 +468,13 @@
               s.animationDelay !== '0s, 0s, 0.4s') continue;
           // The pointer removes .Focusable. Shorten the tile's scale, filter and shadow
           // in both directions without changing the final appearance or its children.
-          const tile = sel.slice(0, -'.Focusable:focus'.length);
+          tile = sel.slice(0, -'.Focusable:focus'.length);
           tileCSS = sel + ' { animation: none !important; }' +
             tile + ' { transition-duration: 80ms !important; }';
         }
       }
-      const css = tileCSS + titleCSS;
+      const badgeCSS = tile && badge ? tile + ' ' + badge + ' { transition-duration: 80ms !important; }' : '';
+      const css = tileCSS + titleCSS + badgeCSS + glowCSS;
       if (!css || (focusStyle?.isConnected && focusStyle.textContent === css)) return;
       if (!focusStyle) focusStyle = doc.createElement('style');
       focusStyle.textContent = css;

@@ -11,6 +11,34 @@ GL implementation parts: (gl=egl-angle,angle=vulkan)
 GL_RENDERER: ANGLE (Qualcomm, Vulkan 1.1.128 (Adreno (TM) 540 (0x05040001)), Qualcomm Technologies Inc. Adreno Vulkan Driver-512.555.0)
 ```
 
+## 2026-12-21 — checking active GPU use in the VR Library
+
+On this Quest, glxinfo and es2_info on the X display both reported llvmpipe.
+They probe the default GL path for new programs. Check Steam's own CEF browser
+target with SystemInfo.getInfo instead. Its GPU feature status reported compositing
+and rasterisation enabled, native Chromium Vulkan disabled, and ANGLE's GL
+implementation and renderer matched the Vulkan strings above. Both the browser
+and GPU process mapped the Steam Vulkan shim, libhybris-common and vulkan.msm8998.so,
+and held open /dev/kgsl-3d0. Steam's main client process had no such fd.
+
+To check actual submissions, matched the thread IDs on the KGSL adreno_cmdbatch_queued
+tracepoint against each process's /proc/PID/task entries. Four alternating 1.25 s samples,
+panels at minimum brightness. Only the moving 110×75 CSS pixel box in Steam's VR
+Library was added for the animation. Counts are queued batches, not displayed frames.
+
+| Process | Idle | Moving | Idle | Moving |
+| --- | ---: | ---: | ---: | ---: |
+| CEF GPU | 0 | 46 | 0 | 48 |
+| CEF browser | 0 | 47 | 0 | 46 |
+| vrcompositor | 360 | 360 | 356 | 357 |
+| Monado | 90 | 90 | 90 | 90 |
+
+The Library and [nested desktop](desktop.md) have different paths.
+A smooth compositor can keep displaying an unchanged overlay while Steam builds
+and captures the next page. In three traced quick settings opens, the first DOM
+mutation arrived at 162–179 ms from synthetic input. The popup document became
+visible at 399–448 ms. These events precede display of the new content.
+
 ## 2026-12-21 — native GLES and ANGLE on the same Quest
 
 The headset can run Qualcomm GLES directly. A standalone Linux program with libbionictls
