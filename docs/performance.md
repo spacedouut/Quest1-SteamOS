@@ -2201,3 +2201,18 @@ had a headset boot yet, and PR #130 stays draft until one confirms them.
   a first install since.
 - **Dashboard opening** (`device/holo-frame-mode.sh`, `src/steamvr-quest1/vrdash.cpp`): the dashboard opens as
   soon as Steam's VR page has its overlay instead of a fixed 25 s (see [frame-mode.md](frame-mode.md#2026-12-19-the-dashboard-opens-when-steams-vr-page-is-there-ported-from-the-fork-2026-12-10)).
+
+## 2026-12-21: a single library tile pulse on the fork
+
+The main SteamVR window can advance a CSS animation without delivering animationstart while
+hidden. The quick menu injector now matches the focus selector, outline and three animation
+timings in the loaded stylesheets, then overrides only the repeat count. Steam's entrance
+animations still run once. The 1.2 s pulse after the 0.4 s delay runs once instead of 20 times.
+A different selector or timing leaves the page unchanged.
+
+On a Quest 1, replaying the library tile rule with a temporary class and the panels on gave
+84% and 77% of a core in steamwebhelper for 20 and one pulse respectively (one five-second
+sample each). GPU busy varied from 47% to 72%. These samples do not establish a frame rate
+or latency improvement. Confirmed the new rule loaded into the main window. Replaying both
+rules together on a tile left a steady 2 px white outline at 60% opacity after 2.3 seconds.
+The pointer can also select panels without the Focusable class, outside this change.

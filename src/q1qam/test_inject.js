@@ -93,6 +93,23 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   await run(all, { [QAM]: {}, [LIB]: libNs, [DLG]: dlgNs },
     { window, setTimeout: f => { expire = f; return 1; }, clearTimeout: () => { expire = null; } });
   const q = window.__q1qam;
+  let injected;
+  const tileRule = { selectorText: '.BasicUI .tile-1.Focusable:focus', style: {
+    outlineStyle: 'solid', outlineWidth: '2px', animationIterationCount: '1, 1, 20',
+    animationDuration: '0.4s, 0.4s, 1.2s', animationDelay: '0s, 0s, 0.4s' } };
+  view.document.createElement = () => ({ remove() { injected = null; } });
+  view.document.head = { append(el) { injected = el; el.isConnected = true; } };
+  view.document.styleSheets = [{ cssRules: [{ ...tileRule, selectorText: '.other:focus' },
+    { ...tileRule, style: { ...tileRule.style, animationIterationCount: '1, 1, 2' } }] }];
+  q.rescan();
+  check(!injected, 'leave unrelated animations alone');
+  view.document.styleSheets.push({ cssRules: [tileRule] });
+  q.rescan();
+  check(injected?.textContent === tileRule.selectorText + ' { animation-iteration-count: 1 !important; }',
+    'shorten the repeat on the focused tile only');
+  q.deinit();
+  check(!injected, 'remove the focus rule on reinjection');
+  delete view.document.styleSheets;
   const allAnimations = view.document.getAnimations;
   view.document.getAnimations = () => others;
   check(!q.idleBackground(true) && !expire, 'no matching animation');

@@ -370,6 +370,40 @@
     };
     const memoSeen = new Set(memos);
     S.swapped = [];
+    // Each repeat of the tile outline redraws the whole VR page. Keep the initial
+    // pulse and let Steam's static focus outline take over after it.
+    // Hidden VR windows can advance the animation without firing animationstart.
+    // Inspect each sheet once and override just the repeat count of the outline.
+    let focusDoc, focusStyle;
+    let seenSheets;
+    const watchFocus = doc => {
+      if (focusDoc !== doc) {
+        focusStyle?.remove();
+        focusStyle = undefined;
+        focusDoc = doc;
+        seenSheets = new WeakSet();
+      }
+      if (!doc || focusStyle?.isConnected) return;
+      for (const sheet of doc.styleSheets || []) {
+        if (seenSheets.has(sheet)) continue;
+        let rules;
+        try { rules = sheet.cssRules; } catch { continue; }
+        if (!rules.length) continue;
+        seenSheets.add(sheet);
+        for (const rule of rules) {
+          const sel = rule.selectorText;
+          if (!sel || !/^\.BasicUI \.[\w-]+\.Focusable:focus$/.test(sel)) continue;
+          const s = rule.style;
+          if (s.outlineStyle !== 'solid' || s.outlineWidth !== '2px' ||
+              s.animationIterationCount !== '1, 1, 20' || s.animationDuration !== '0.4s, 0.4s, 1.2s' ||
+              s.animationDelay !== '0s, 0s, 0.4s') continue;
+          focusStyle = doc.createElement('style');
+          focusStyle.textContent = sel + ' { animation-iteration-count: 1 !important; }';
+          doc.head.append(focusStyle);
+          return;
+        }
+      }
+    };
     S.rescan = () => {
       try { scanPan(); } catch (e) { restorePan(); }
       let n = 0;
@@ -442,6 +476,7 @@
     };
     const scanPan = () => {
       const w = window.g_PopupManager?.GetPopupForVROverlayKey?.('valve.steam.gamepadui.main')?.window;
+      watchFocus(w?.document);
       const list = w?.document.getAnimations() || [];
       if (pan && list.includes(pan.a) && pan.a.effect === (pan.effect || pan.original) &&
           pan.original.target.clientWidth === 1280 && pan.original.target.clientHeight === 720 &&
@@ -529,6 +564,7 @@
       }
     };
     S.deinit = () => {
+      watchFocus(undefined);
       restorePan();
       resumeBackground();
       for (const [m, orig] of S.memos) m.type = orig;
