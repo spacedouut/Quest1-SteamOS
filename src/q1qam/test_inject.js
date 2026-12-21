@@ -189,8 +189,8 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   view.document.styleSheets.push({ cssRules: [tileRule] });
   q.rescan();
   check(injected?.textContent === tileRule.selectorText + ' { animation: none !important; }' +
-    '.BasicUI .tile-1 { transition-duration: 80ms !important; }',
-    'static focus outline and short pointer transitions on the same tile only');
+    '.BasicUI .tile-1 { transition-duration: 0s !important; }',
+    'static focus outline and immediate pointer feedback on the same tile only');
   const tileOnly = injected.textContent;
   const title = { selectorText: '.row-name', style: { height: '52px', paddingTop: '14px', pointerEvents: 'none',
     opacity: '0', visibility: 'hidden', transform: 'translateY(4px)', transitionProperty: 'transform, opacity',
@@ -203,7 +203,7 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   view.document.styleSheets.push({ cssRules: [reveal, title] });
   q.rescan();
   check(injected.textContent === tileOnly +
-    '.BasicUI .row-name { transition-delay: 0s !important; transition-duration: 80ms !important; }',
+    '.BasicUI .row-name { transition-delay: 0s !important; transition-duration: 0s !important; }',
     'discover the title even when its stylesheet loads after the tile');
   const baseCSS = injected.textContent;
   const badge = { selectorText: '.badge', style: { borderRadius: '20px', display: 'flex',
@@ -219,8 +219,8 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   view.document.styleSheets.push({ cssRules: [badge, showGlow, glow] });
   q.rescan();
   check(injected.textContent === baseCSS +
-    '.BasicUI .tile-1 .badge { transition-duration: 80ms !important; }' +
-    '.BasicUI .glow { transition-duration: 80ms !important; }', 'shorten only the tile badge and row glow');
+    '.BasicUI .tile-1 .badge { transition-duration: 0s !important; }' +
+    '.BasicUI .glow { transition-duration: 0s !important; }', 'skip only the matching tile badge and row glow fades');
   q.deinit();
   check(!injected, 'remove the focus rule on reinjection');
   delete view.document.styleSheets;

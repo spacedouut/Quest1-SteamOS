@@ -420,3 +420,34 @@ end of every trial.
 After reload, all 19 badges and 19 glows had a computed 80 ms duration. The first
 run after reload had a late paint. The trace includes other Steam views, so it cannot
 identify the cause of that outlier or measure pointer-to-display latency.
+
+## 2026-12-21 — apply final Library focus styles immediately
+
+Even a 1 ms CSS transition produced 13 and 15 off-screen paints during the four
+pointer moves above. A zero duration let Chromium apply the final style at once.
+This replaces the 80 ms duration on the tile, its badge, row glow and title in
+the main VR view. The static outline stays. No new selectors or input handlers.
+
+Same boot, same page, minimum brightness. Two runs of the four-move test in
+order 80/0/1/1/0/80 ms and 0/80/80/0/80/0 ms. Three 205 ms pauses in each sweep.
+Medians for the five runs per setting, with elapsed time measured on the Quest.
+
+| Transition | CEF paints | Renderer main CPU (ms) | Four moves including pauses (ms) |
+| --- | ---: | ---: | ---: |
+| 80 ms | 17 | 444 | 918 |
+| 0 ms | 4 | 188 | 713 |
+
+Checked tiles 2, 3, 1 after the pointer settled. The first pass after closing the
+menu showed two badges on some moves. This cleared and remained clear when
+restoring 80 ms. In a repeat pass at 80/0/80 ms, the hovered tile, opacity,
+visibility, transforms, filters, shadows, outlines and pointer events matched at
+every stop. One row title and one badge were visible. After installing and
+reloading the UI, the four sweeps gave 7, 4, 4, 4 paints with final paint starts
+349, 108, 111, 111 ms after the final move returned.
+
+A separate test opened quick settings immediately after a sweep. The popup
+document became visible at 608, 510, 603 ms with 80 ms transitions and at
+888, 385, 394 ms with zero duration. This was a small, variable sample. It
+does not establish a reliable gain in popup latency or measure scanout.
+Five opens after installing the change gave 708, 476, 458, 399 and 636 ms to
+document visibility. Each open populated the menu and each close returned to the Library.

@@ -415,7 +415,10 @@
     S.swapped = [];
     // Use Steam's static focus outline from the first paint. The animated one
     // starts transparent and keeps redrawing the whole VR page after the pointer stops.
-    // Match only the known tile rule. Hidden windows can skip animationstart.
+    // On Quest, even a 1 ms transition kept Chromium capturing intermediate
+    // frames. Apply the final styles immediately on the four known Library
+    // elements. Leave the rest of the window's transitions alone.
+    const instant = ' { transition-duration: 0s !important; }';
     let focusDoc, focusStyle, tileCSS, titleCSS, tile, badge, glowCSS;
     let seenSheets;
     const watchFocus = doc => {
@@ -448,7 +451,7 @@
               s.opacity === '0') {
             const prefix = '.gpfocuswithin ~ ' + sel + ', :hover ~ ' + sel + ', ' + sel + '.';
             if (Array.from(rules).some(r => r.selectorText?.startsWith(prefix) && r.style.opacity === '0.5'))
-              glowCSS = '.BasicUI ' + sel + ' { transition-duration: 80ms !important; }';
+              glowCSS = '.BasicUI ' + sel + instant;
           }
           // The title under a Library row starts moving 140 ms after hover.
           // Require both its hidden style and Steam's matching reveal selector.
@@ -460,20 +463,19 @@
             const reveal = Array.from(rules).find(r => r.selectorText?.startsWith(prefix));
             if (reveal?.style.transitionDelay === '0.14s' && reveal.style.opacity === '1' &&
                 reveal.style.visibility === 'visible' && reveal.style.transform === 'translateY(-4px)')
-              titleCSS = '.BasicUI ' + sel + ' { transition-delay: 0s !important; transition-duration: 80ms !important; }';
+              titleCSS = '.BasicUI ' + sel + ' { transition-delay: 0s !important; transition-duration: 0s !important; }';
           }
           if (tileCSS || !/^\.BasicUI \.[\w-]+\.Focusable:focus$/.test(sel)) continue;
           if (s.outlineStyle !== 'solid' || s.outlineWidth !== '2px' ||
               s.animationIterationCount !== '1, 1, 20' || s.animationDuration !== '0.4s, 0.4s, 1.2s' ||
               s.animationDelay !== '0s, 0s, 0.4s') continue;
-          // The pointer removes .Focusable. Shorten the tile's scale, filter and shadow
-          // in both directions without changing the final appearance or its children.
+          // The pointer removes .Focusable, so target the tile in both directions.
           tile = sel.slice(0, -'.Focusable:focus'.length);
           tileCSS = sel + ' { animation: none !important; }' +
-            tile + ' { transition-duration: 80ms !important; }';
+            tile + instant;
         }
       }
-      const badgeCSS = tile && badge ? tile + ' ' + badge + ' { transition-duration: 80ms !important; }' : '';
+      const badgeCSS = tile && badge ? tile + ' ' + badge + instant : '';
       const css = tileCSS + titleCSS + badgeCSS + glowCSS;
       if (!css || (focusStyle?.isConnected && focusStyle.textContent === css)) return;
       if (!focusStyle) focusStyle = doc.createElement('style');
