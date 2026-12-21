@@ -28,6 +28,12 @@ static void touch(const std::string &p, time_t mtime)
 
 int main()
 {
+	const int64_t capture = 2000000000;
+	CHECK("current surface", !roomview::WaitForDepth(capture, capture));
+	CHECK("30 Hz", !roomview::WaitForDepth(capture, capture - 33333333));
+	CHECK("25 Hz", !roomview::WaitForDepth(capture, capture - 40000000));
+	CHECK("skipped frame: catch up", roomview::WaitForDepth(capture, capture - 66666667));
+	CHECK("cold start: do not stall", !roomview::WaitForDepth(capture, 0));
 	char dir[] = "/tmp/q1seenXXXXXX";
 	if (!mkdtemp(dir)) {
 		printf("FAILED: mkdtemp\n");

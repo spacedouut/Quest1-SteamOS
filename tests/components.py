@@ -149,10 +149,10 @@ COMPONENTS = {
                          headset="they are device tests themselves"),
     "q1qam": dict(owns=["src/q1qam/", "src/chromium-hwvideo/"], build=None, tests=["tests/test_q1qam_inject.py"], headset="Steam's UI"),
     # --- system setup and tools --------------------------------------------------------------------------------
-    "device": dict(owns=["device/"], build=None, tests=["tests/test_sleep.py", "tests/test_holo_audio.py", "tests/test_steam_update.py", "tests/test_steam_gpu_launcher.py", "tests/test_mains.py", "tests/test_log_switch.py", "tests/test_shmclean.py", "tests/test_boot_network.py", "tests/test_boot_units.py"], headset="every script runs on the headset only"),
+    "device": dict(owns=["device/"], build=None, tests=["tests/test_sleep.py", "tests/test_holo_audio.py", "tests/test_frame_camera.py", "tests/test_steam_update.py", "tests/test_steam_gpu_launcher.py", "tests/test_mains.py", "tests/test_log_switch.py", "tests/test_shmclean.py", "tests/test_boot_network.py", "tests/test_boot_units.py"], headset="every script runs on the headset only"),
     "boot": dict(owns=["initrd/", "kernel/", "recon/"], build="holo", tests=["tests/test_charger_mode.py", "tests/test_boot_units.py", "tests/test_boot_investigations.py"],
                  headset="booting it (fastboot boot)"),
-    "tools": dict(owns=["tools/"], build=None, tests=["tests/test_roomview_watch.py", "tests/test_cdptrace.py", "tests/test_boot_investigations.py",
+    "tools": dict(owns=["tools/"], build=None, tests=["tests/test_roomview_watch.py", "tests/test_roomview_age.py", "tests/test_cdptrace.py", "tests/test_boot_investigations.py",
                                                       "tools/headset-dev/test_wmrrec.c"], headset=None),
     "q1view": dict(owns=["tools/q1view/"], build=None, tests=["tests/test_q1view.py"],
                    headset="the depth and pictures of a worn headset, and how the room looks in the viewer"),

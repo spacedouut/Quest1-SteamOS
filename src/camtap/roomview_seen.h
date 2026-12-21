@@ -9,6 +9,7 @@
 // put-on brings the depth back within half a second.
 #pragma once
 
+#include <stdint.h>
 #include <sys/stat.h>
 #include <time.h>
 
@@ -22,6 +23,14 @@ inline bool Seen(const char *panelsOffPath = "/tmp/quest1-panels-off",
 	if (stat(panelsOffPath, &st) != 0)
 		return true; // panels lit
 	return stat(streamingPath, &st) == 0 && now - st.st_mtime < 3;
+}
+
+// At 25 or 30 Hz the previous stereo surface is at most 40 ms behind. Reproject it to the new
+// capture pose while the driver computes the next one. After a missed frame, wait for a newer surface.
+inline bool WaitForDepth(int64_t capture, int64_t depth)
+{
+	const int64_t age = capture - depth;
+	return age > 45000000 && age <= 500000000;
 }
 
 } // namespace roomview

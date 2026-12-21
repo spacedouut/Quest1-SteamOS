@@ -265,8 +265,8 @@ struct DepthViews
 	q1cam_depth_views v = {};
 	const q1cam_depth_views *shm = nullptr;
 
-	//! The depth of the frame set of capNs: the driver makes it from the same frame set, so it is waited for, 25 ms at most, while
-	//! the driver is at it (its last one is recent). Late, the last one is taken. False: none (the fixed distance).
+	//! Let the current picture and stereo matching run in parallel. The existing late-depth path below
+	//! rotates the previous surface into this picture's head frame. Only wait if the driver fell behind.
 	bool Read(int64_t capNs)
 	{
 		if (!shm) {
@@ -284,7 +284,7 @@ struct DepthViews
 		for (;;) {
 			const uint32_t seq = __atomic_load_n(&shm->seq, __ATOMIC_ACQUIRE);
 			const int64_t have = __atomic_load_n(&shm->capture_mono_ns, __ATOMIC_ACQUIRE), left = until - NowNs();
-			if (left <= 0 || (!(seq & 1) && (have >= capNs || capNs - have > 500000000LL || !shm->valid)))
+			if (left <= 0 || (!(seq & 1) && (!roomview::WaitForDepth(capNs, have) || !shm->valid)))
 				break;
 			const timespec ts = {0, (long)std::min<int64_t>(left, 5000000)};
 			syscall(SYS_futex, (void *)&shm->seq, FUTEX_WAIT, seq, &ts, nullptr, 0);
@@ -692,6 +692,17 @@ int main()
 		// within one round, when it reclaims it). Seen as nothing taken, the next frame came at the idle round, up to
 		// 1.5 s later: the first passthrough after a restart showed black for 1.2-1.4 s (the SteamVR scene gone, the
 		// room not yet), and its "Late initialization" waited for that frame. It reads from now too.
+		// While hidden, check at camera cadence. Refresh on the first round after wake even
+		// if the previous idle frame was already consumed more than a second ago.
+		if (!seen || now - seenAt > 250000000LL) {
+			seenAt = now;
+			const bool visible = roomview::Seen();
+			if (visible && !seen) {
+				lastIdle = 0;
+				lastShownMark = 0;
+			}
+			seen = visible;
+		}
 		bool cleared = false;
 		const bool wasReading = now - lastTake < 1000000000LL;
 		for (int c = 0; c < 2; c++)
@@ -709,10 +720,6 @@ int main()
 		if (cleared && !wasReading) {
 			printf("ptprovider: the compositor freed the ready frame: reading\n");
 			fflush(stdout);
-		}
-		if (now - seenAt > 250000000LL) {
-			seenAt = now;
-			seen = roomview::Seen();
 		}
 		{
 			// Taken for nobody (the headset put down, 2 frames a second): the idle round's pace, a frame every 1.5 s, as

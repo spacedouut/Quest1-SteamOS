@@ -1159,3 +1159,34 @@ provider from 14 % to under 0.5 %. At the put-on, the driver's mesh still holds 
 hidden) and the depth comes back within half a second; the first frames the compositor shows may be up to 1.5 s old,
 placed in the room by their capture pose. q1view's depth wake touches the file itself and is not affected.
 `src/camtap/test_roomview_seen.cpp` checks the flag files' cases.
+
+## 2026-12-21 Camera motion and controller alignment
+
+A moving controller appeared ahead of the arm in the camera picture. The camera ring already provided
+30 sets a second at about 18.5 ms from mid-exposure. The provider then waited up to 25 ms for stereo
+matching before starting its own render. It can use the previous surface immediately when that surface
+is within 45 ms of the new capture (one exposure at 25 or 30 Hz plus jitter). The existing late-depth
+path rotates the surface to the new capture pose. The picture still needs its own pose. If matching
+falls further behind the previous bounded wait applies. While the panels are off the provider now checks
+for wake on each round and refreshes on wake even if the last idle frame is no longer pending.
+
+A second problem on a fresh installation was that the grid toggle was on while the camera mode
+defaulted to zero. The compositor never took a camera record. The port now defaults to mode 2
+(stereo depth) via PORT, which leaves explicit mode choices intact.
+
+Same boot, dashboard over room view, panels on at minimum brightness. Two five-second windows per
+provider. A read-only observer (now `tools/headset-dev/roomview-age.py`) sampled the left camera's shared records every 1.5 ms. For each new
+capture timestamp (descriptor +8), subtract it from CLOCK_MONOTONIC when state 2 was first seen.
+The first already-held record in each window is excluded. No camera pixels or poses were recorded.
+
+| Measurement | Wait for current depth | Reuse recent depth |
+| --- | --- | --- |
+| Median age at ready (ms) | 41.4 / 41.3 | 28.3 / 28.5 |
+| Median age at compositor pickup (ms) | 48.1 / 48.4 | 36.0 / 35.7 |
+| 95th percentile at pickup (ms) | 55.9 / 59.0 | 44.2 / 46.3 |
+| New captures taken in 10 seconds | 297 | 300 |
+| GPU busy (KGSL, separate 1.5 s window) | 60% | 60% |
+
+Pickup excludes display scheduling and scanout. The table test cannot establish how moving hands look.
+The previous depth can put a fast moving edge at the old distance for one camera interval. Check for
+bending around hands in motion. Controller pose prediction and tracking were left intact.

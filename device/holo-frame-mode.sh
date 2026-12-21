@@ -120,7 +120,8 @@ PORT = {
     },
     "power": {"pauseCompositorOnStandby": False},
     "audio": {"enableSpatializeGlobal": False, "enableSpatializeSurround": False},
-    "camera": {"enableCamera": True},       # passthrough (q1-ptprovider)
+    # Mode 0 leaves the provider idle even with the grid toggle on. Default to stereo depth.
+    "camera": {"enableCamera": True, "roomView": 2},
     "driver_quest1": {"enable": True},
     # the Frame's own drivers and the PC headsets' ones, shipped in /opt/steamvr, must not claim the HMD
     **{"driver_" + n: {"enable": False} for n in
