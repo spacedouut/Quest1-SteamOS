@@ -288,7 +288,52 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
     '.BasicUI .tile-1::after { animation: none !important; transition-duration: 0s !important; }',
     'stop only the known focus pulse on the matched tile');
   view.document = mainDoc;
+  // The same virtualized grid class also serves the desktop and other rows.
+  const recentProps = Object.freeze({ width: 1280, height: 368, rowHeight: 310,
+    columnWidth: i => i === 0 ? 564 : i === 19 ? 219 : 184,
+    rowCount: 1, columnCount: 20, overscanColumnCount: 19, scrollToColumn: 0, containerRole: 'list',
+    className: 'grid', overscanIndicesGetter: r => ({ overscanStartIndex: 0, overscanStopIndex: r.cellCount - 1 }) });
+  class Grid {
+    constructor(doc) {
+      this.props = recentProps;
+      this._reactInternals = { return: { tag: 4, stateNode: { containerInfo: { ownerDocument: doc } } } };
+      this.measured = -1;
+      this.width = 20 * 100;
+      this.state = { instanceProps: { columnSizeAndPositionManager: {
+        getSizeAndPositionOfCell: i => {
+          while (this.measured < i) this.width += this.props.columnWidth(++this.measured) - 100;
+        },
+      } } };
+    }
+    _calculateChildrenToRender(p, stopIndex) {
+      const range = p.overscanIndicesGetter({ cellCount: p.columnCount, stopIndex });
+      return [range.overscanStartIndex, range.overscanStopIndex, p.overscanIndicesGetter({ cellCount: 1 }).overscanStopIndex].join(',');
+    }
+    range(stop, props = this.props) { return this._calculateChildrenToRender(props, stop); }
+  }
+  const originalGrid = Grid.prototype._calculateChildrenToRender;
+  const mounted = new Grid(mainDoc);
+  mounted._scrollingContainer = { __reactFiberTest: { return: { stateNode: mounted } } };
+  mainDoc.querySelector = selector => selector === '.ReactVirtualized__Grid' && mounted._scrollingContainer;
+  window.location = { pathname: '/routes/library/home' };
+  q.rescan();
+  q.rescan();
+  const row = new Grid(mainDoc);
+  check(mounted.range(4) === '0,19,0', 'never unmount cards on discovery');
+  check(row.range(4) === '0,8,0' && row.width === 4095, 'size the whole row but mount only four extra cards');
+  check(row.range(11) === '0,15,0' && row.range(4) === '0,15,0', 'retain earlier focus targets while scrolling');
+  check(row.range(4, { ...recentProps, scrollToColumn: 18 }) === '0,18,0', 'include a distant requested focus target');
+  check(row.range(17) === '0,19,0' && row.range(4) === '0,19,0', 'retain the last card after scrolling back');
+  check(new Grid({}).range(4) === '0,19,0' &&
+    new Grid(mainDoc).range(4, { ...recentProps, className: 'other' }) === '0,19,0' &&
+    new Grid(mainDoc).range(4, { ...recentProps, height: 152 }) === '0,19,0', 'leave other grids alone');
+  const changedGrid = new Grid(mainDoc);
+  changedGrid.state.instanceProps.columnSizeAndPositionManager.getSizeAndPositionOfCell = () => { throw Error('size'); };
+  check(changedGrid.range(4) === '0,19,0', 'leave rendering to Steam on measurement failure');
+  changedGrid.state = {};
+  check(changedGrid.range(4) === '0,19,0', 'fall back if Steam changes grid sizing');
   q.deinit();
+  check(Grid.prototype._calculateChildrenToRender === originalGrid, 'restore the grid on deinit');
   check(!barStyles.size, 'remove the dashboard bar override on teardown');
   check(!injected, 'remove the focus rule on reinjection');
   delete view.document.styleSheets;

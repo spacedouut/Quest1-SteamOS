@@ -676,3 +676,58 @@ on hover, accepted the hit and returned to its original size. All four
 bar buttons retained their instant feedback. Verified the six quick
 menu tabs, reopening the Quest tab and restoring the previous tab.
 At the end MDSS interrupts averaged 71.7/s over four seconds.
+
+### Render Recent Games progressively on Home (Quest 1, 2026-12-21)
+
+In the main VR document, Recent Games uses a single ReactVirtualized grid
+row with 20 columns. Steam asks for 19 extra columns on either side of the
+visible ones. Only five cards intersect the viewport at the start, yet
+the row built all 20. Its list contained 655 descendants out of 872
+elements on Home. CSS layout containment on the page did not reduce style
+time consistently. The cost starts before the first change to the DOM.
+
+The injector discovers the grid on Home and leaves that first instance
+alone. On subsequent mounts it checks the grid class, geometry, list
+role, count and original buffer, and requires a React portal in the main
+VR document. Only adjust a request for the entire 20-column range. Keep
+all cards up to the visible end plus four, including a more distant
+requested focus target. Keep the highest reached index per grid in a weak
+map until the grid is discarded. Restore the method on document change
+or deinit. If Steam changes the grid or its sizing API, use its original
+calculation.
+
+Two problems found during testing:
+
+- The grid estimates 100 px for an unmeasured column. Rendering three
+  cards ahead without calculating all widths shortened the scroll area
+  from 4167 to 3124 px. Use the grid's size cache to measure the columns
+  through the last index. They total 4095 px, plus 72 px of spacing.
+- Dropping cards behind the viewport also dropped the focused first
+  card. On a scroll to 1620 px, Steam jumped back to 200 px. Retaining
+  previous cards fixed the jump. In the prototype a sweep to the end
+  and back reached all 20 positions. Separate arrow key tests stepped
+  through focus indices 0–19 and back to 0 without activating a game.
+
+Two pairs of Library to Home navigations on the same boot with the
+progressive range applied temporarily, in opposite orders. Panels at
+minimum brightness. Renderer main thread CPU over the navigation window,
+and time to the centre hit after checking 15 points on the first fully
+opaque page, in ms. All 15 points hit the incoming page each time.
+
+| Home | Initial cards | DOM elements | Renderer CPU | Centre hit |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 20 | 872 | 1454 / 1525 | 1475 / 1504 |
+| Progressive | 9 | 568 | 1275 / 1231 | 1140 / 1199 |
+
+These are repeat visits, not cold startup or a measurement of display
+latency. After installing the guarded change and reloading Steam, the
+discovery row still had all 20 cards. Returning from Library built nine
+with the same scroll width, 568 DOM elements, 15 successful hit tests and
+a centre hit at 1359 ms. The first load and the cost of traversing the
+entire row still include building all 20 cards.
+
+On the installed build an 11-stop scroll test mounted 9, 12, 15, 18 and
+then 20 cells, kept all 20 on the way back, and returned to scrollLeft 0.
+All visible cards passed pointer hit tests at each stop. The first card
+kept focus, the last card began at 3876 px and the scroll width stayed
+4167 px throughout.

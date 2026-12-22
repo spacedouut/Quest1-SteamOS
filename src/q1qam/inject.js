@@ -566,9 +566,65 @@
         tabStyles.delete(doc);
       }
     };
+    // Home asks its virtualized Recent Games row for 19 extra cards in
+    // either direction. Build four ahead and retain every card already
+    // reached. Dropping the focused card makes Steam scroll back to it.
+    let rowDoc, restoreRow;
+    const recentRow = p => p?.rowCount === 1 && p.columnCount === 20 && p.overscanColumnCount === 19 &&
+      p.width === 1280 && p.height === 368 && p.rowHeight === 310 && p.containerRole === 'list' &&
+      typeof p.columnWidth === 'function' && typeof p.overscanIndicesGetter === 'function';
+    const watchRow = doc => {
+      if (rowDoc !== doc) {
+        restoreRow?.();
+        restoreRow = undefined;
+        rowDoc = doc;
+      }
+      if (restoreRow || !doc || window.location?.pathname !== '/routes/library/home') return;
+      const el = doc.querySelector?.('.ReactVirtualized__Grid');
+      if (!el) return;
+      const key = Object.keys(el).find(k => k.startsWith('__reactFiber'));
+      const grid = key && el[key]?.return?.stateNode;
+      if (grid?._scrollingContainer !== el || !recentRow(grid.props)) return;
+      const proto = Object.getPrototypeOf(grid), original = proto._calculateChildrenToRender;
+      if (typeof original !== 'function' || !Object.hasOwn(proto, '_calculateChildrenToRender')) return;
+      const rowClass = grid.props.className;
+      const last = new WeakMap();
+      last.set(grid, 19); // Never shrink the row used for discovery.
+      const inMain = instance => {
+        // Several Steam windows share the grid class. Check the nearest
+        // React portal even on the first render, before the DOM ref exists.
+        for (let f = instance._reactInternals; f; f = f.return)
+          if (f.tag === 4) return f.stateNode?.containerInfo?.ownerDocument === doc;
+        return false;
+      };
+      const calculate = function (props, ...rest) {
+        if (!recentRow(props) || props.className !== rowClass || last.get(this) === 19 || !inMain(this))
+          return original.apply(this, arguments);
+        const columns = this.state?.instanceProps?.columnSizeAndPositionManager;
+        if (typeof columns?.getSizeAndPositionOfCell !== 'function') return original.apply(this, arguments);
+        // Unmeasured cards default to 100 px, shortening the scroll range.
+        // Compute sizes through the grid's normal cache without mounting them.
+        try { columns.getSizeAndPositionOfCell(19); } catch { return original.apply(this, arguments); }
+        const overscanIndicesGetter = range => {
+          const indices = props.overscanIndicesGetter(range);
+          if (range.cellCount !== 20 || !Number.isInteger(range.stopIndex) ||
+              indices.overscanStartIndex !== 0 || indices.overscanStopIndex !== 19)
+            return indices;
+          const end = Math.min(19, Math.max(last.get(this) ?? 0, range.stopIndex + 4, props.scrollToColumn ?? 0));
+          last.set(this, end);
+          return { ...indices, overscanStopIndex: end };
+        };
+        return original.call(this, { ...props, overscanIndicesGetter }, ...rest);
+      };
+      proto._calculateChildrenToRender = calculate;
+      restoreRow = () => {
+        if (proto._calculateChildrenToRender === calculate) proto._calculateChildrenToRender = original;
+      };
+    };
     S.rescan = () => {
       try { watchTabs(window.g_PopupManager?.GetPopups?.()); } catch { /* popup closing */ }
       try { scanPan(); } catch (e) { restorePan(); }
+      try { watchRow(focusDoc); } catch (e) { note('recent row:', e.message); }
       let n = 0;
       try {
         const rootEl = document.getElementById('root');
@@ -729,6 +785,7 @@
     };
     S.deinit = () => {
       watchTabs(undefined);
+      watchRow(undefined);
       watchFocus(undefined);
       watchBar(undefined);
       restorePan();
