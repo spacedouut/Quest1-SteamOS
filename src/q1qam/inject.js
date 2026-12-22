@@ -416,11 +416,11 @@
     // Use Steam's static focus outline from the first paint. The animated one
     // starts transparent and keeps redrawing the whole VR page after the pointer stops.
     // On Quest, even a 1 ms transition kept Chromium capturing intermediate
-    // frames. Apply the final styles immediately on the four known Library
+    // frames. Apply the final styles immediately on known Library and Home
     // elements. Leave the rest of the window's transitions alone.
     const instant = ' { transition-duration: 0s !important; }';
     let focusDoc, focusStyle, tileCSS, titleCSS, tile, badge, glowCSS;
-    let seenSheets, barCSS, barStyle, pageCSS;
+    let seenSheets, barCSS, barStyle, pageCSS, bannerCSS;
     const watchBar = doc => {
       if (barStyle?.isConnected && barStyle.ownerDocument === doc && barStyle.textContent === barCSS) return;
       barStyle?.remove();
@@ -434,11 +434,12 @@
       if (focusDoc !== doc) {
         focusStyle?.remove();
         focusStyle = undefined;
-        tileCSS = titleCSS = tile = badge = glowCSS = barCSS = pageCSS = '';
+        tileCSS = titleCSS = tile = badge = glowCSS = barCSS = pageCSS = bannerCSS = '';
         focusDoc = doc;
         seenSheets = new WeakSet();
       }
-      if (!doc || (tileCSS && titleCSS && badge && glowCSS && barCSS && pageCSS && focusStyle?.isConnected)) return;
+      if (!doc || (tileCSS && titleCSS && badge && glowCSS && barCSS && pageCSS && bannerCSS &&
+          focusStyle?.isConnected)) return;
       for (const sheet of doc.styleSheets || []) {
         if (seenSheets.has(sheet)) continue;
         let rules;
@@ -454,6 +455,14 @@
           if (!sel || sel[0] !== '.') continue;
           if (sel.includes(' ') && !sel.endsWith('::before') && !sel.endsWith('.Focusable:focus')) continue;
           const s = rule.style;
+          // Crossing the wide Home banner repaints the entire VR page for
+          // a 2% zoom. Require the corresponding hover rule before changing it.
+          if (!bannerCSS && /^\.[\w-]+$/.test(sel) && s.height === '215px' && s.width === '100%' &&
+              s.position === 'relative' && s.display === 'none' && s.overflow === 'hidden' &&
+              s.transform === 'scale(1)' && s.transitionProperty === 'transform' &&
+              s.transitionDuration === '0.15s' && s.transitionTimingFunction === 'ease-in-out' &&
+              paired(i + 2, r => r.selectorText === sel + ':hover' && r.style.transform === 'scale(1.02)'))
+            bannerCSS = '.BasicUI ' + sel + instant;
           // The incoming page waits for a 200 ms exit, then fades in for
           // 600 ms. Keep transition events for Steam's page lifecycle.
           if (!pageCSS && /^\.[\w-]+\.[\w-]+$/.test(sel) && s.opacity === '1' &&
@@ -528,7 +537,7 @@
         }
       }
       const badgeCSS = tile && badge ? tile + ' ' + badge + instant : '';
-      const css = tileCSS + titleCSS + badgeCSS + glowCSS + pageCSS;
+      const css = tileCSS + titleCSS + badgeCSS + glowCSS + pageCSS + bannerCSS;
       if (!css || (focusStyle?.isConnected && focusStyle.textContent === css)) return;
       if (!focusStyle) focusStyle = doc.createElement('style');
       focusStyle.textContent = css;

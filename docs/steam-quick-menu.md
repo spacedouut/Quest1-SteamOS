@@ -601,3 +601,78 @@ focus pulse overrides in the same session. With them enabled, Library took
 gave 1432 ms (30 paints) and 1881 ms (34 paints). Restored the eight main
 style rules afterwards. These are DOM hit tests and aggregate CEF paint
 counts, not controller-to-display measurements.
+
+### Which browser paints the dashboard (Quest 1, 2026-12-21)
+
+The installed SteamVR vrwebhelper checks the forceOnPaint option against
+both cpu and gpu. Its normal command line has -forceOnPaint=cpu. This is
+a different CEF instance from steamwebhelper, which owns the main, bar,
+side menu and popup documents. The SteamVR browser process also loads
+the Qualcomm Vulkan driver for the overlay path. Its presence in the
+memory map alone does not establish how CEF painted its contents.
+
+With the normal CPU setting, measured quick settings from the bar click
+using a background OpenVR client polling the popup overlay and a
+visibilitychange listener in Steam's popup document. In five opens the
+overlay became visible in 270–347 ms, the DOM in 338–427 ms. In another
+session the first visible overlay still reported a texture size of 0 by
+0. Neither indication guarantees that the first updated frame is visible
+on the headset.
+
+**Failed experiment.** A temporary dashboard launcher selected GPU painting,
+Vulkan ANGLE with the Steam launcher's extended dynamic state and blit
+workarounds, zero raster MSAA and cached readback. SteamVR's CEF reported
+software compositing and rasterization with Vulkan disabled, then failed
+during startup. Three helper dumps had SIGSEGV at the same libcef.so file
+offset (0x23ffb80), with neither the Adreno Vulkan driver nor libGLESv2
+mapped. The browser then trapped in CEF. The GPU reset count did not change.
+This does not identify the cause or prove that GPU mode cannot work.
+No valid GPU timing resulted. The watchdog relaunched with CPU painting,
+so clicks after recovery must not be counted as GPU samples. Left the
+original launcher in place and verified the dashboard, bar and menu.
+
+Restarting only the dashboard unit can cause vrserver to start vrdashboard
+in its own service group. Inspect the actual helper's cgroup, scheduling
+and command line. When Home and the side menu came back but the bottom bar
+stayed hidden, closing and reopening the dashboard did not restore it.
+Reloading Steam's UI re-registered all three surfaces.
+
+### System button and Home pointer movement (Quest 1, 2026-12-21)
+
+The active Quest Touch binding has double_press_delay 0.4 on both system
+buttons. Double press toggles room view, and a pinch pair needs that time
+(docs/hand-tracking.md). Kept both settings. With the dashboard initially
+open, simulated left system presses through the driver's test input,
+alternating close/open at each hold duration. A background OpenVR client
+polled IsDashboardVisible and IsOverlayVisible for the main Steam overlay
+every 8 ms. Steam's main document separately recorded visibilitychange
+and two requestAnimationFrame callbacks. Times from the test press in ms,
+including driver polling, with minimum panel brightness.
+
+| Hold | Dashboard opens | Main overlay visible | Main document visible | Second frame callback |
+| --- | ---: | ---: | ---: | ---: |
+| 80 | 511 | 694 | 720 | 1292 |
+| 200 | 453 | 602 | 663 | 732 |
+| 110 | 552 | 690 | 717 | 825 |
+
+This separates the wait for SteamVR to toggle the dashboard from the
+following cost of showing Steam's windows. It does not measure photons
+or isolate the time specifically due to the double press setting.
+
+Six pointer moves through the side menu and then leaving it produced
+eight CEF paints with or without transitions. Left that panel alone.
+Moving across the search area, tiles and wide Home banner seven times
+gave 25, 25 paints at 220 ms spacing and 26, 28 at 250 ms. All four
+transition starts per sweep came from the banner zoom. Making just
+that zoom instantaneous gave 7 paints in each of three runs, the same
+as temporarily disabling every transition. Counted CEF OnPaint starts
+across Steam windows during the moves and the following 900–920 ms.
+Only the VR main window gets the new rule. Match the banner geometry,
+hidden state, transition and corresponding 2% hover zoom together.
+
+After deployment the same seven pointer moves gave 8 paints in each
+of three runs. The banner still grew from 1208 by 215 to 1233 by 219
+on hover, accepted the hit and returned to its original size. All four
+bar buttons retained their instant feedback. Verified the six quick
+menu tabs, reopening the Quest tab and restoring the previous tab.
+At the end MDSS interrupts averaged 71.7/s over four seconds.

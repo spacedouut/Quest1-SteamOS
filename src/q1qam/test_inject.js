@@ -232,11 +232,24 @@ const check = (ok, what) => { if (!ok) { console.error('FAILED: ' + what); fails
   check(injected.textContent === beforePages, 'ignore mismatched page transitions');
   view.document.styleSheets.push({ cssRules: [exit, enter] });
   q.rescan();
-  const libraryCSS = injected.textContent;
-  check(libraryCSS === beforePages + '.BasicUI .page-1.enter, .BasicUI .page-1.exit' +
+  const pageCSS = injected.textContent;
+  check(pageCSS === beforePages + '.BasicUI .page-1.enter, .BasicUI .page-1.exit' +
     ' { transition-delay: 0s !important; transition-duration: 1ms !important; }' +
     '.BasicUI .page-1.exit * { pointer-events: none !important; }',
     'keep page transition events and suppress hits only within the exiting page');
+  const banner = { selectorText: '.home-banner', style: { width: '100%', height: '215px',
+    display: 'none', position: 'relative', overflow: 'hidden', transform: 'scale(1)',
+    transitionProperty: 'transform', transitionDuration: '0.15s', transitionTimingFunction: 'ease-in-out' } };
+  const zoom = { selectorText: '.home-banner:hover', style: { transform: 'scale(1.02)' } };
+  view.document.styleSheets.push({ cssRules: [banner, { ...zoom, selectorText: '.other:hover' },
+    { ...zoom, style: { transform: 'scale(1.2)' } }] });
+  q.rescan();
+  check(injected.textContent === pageCSS, 'leave similar transitions without the exact banner hover state alone');
+  view.document.styleSheets.push({ cssRules: [zoom, banner] });
+  q.rescan();
+  const libraryCSS = injected.textContent;
+  check(libraryCSS === pageCSS + '.BasicUI .home-banner { transition-duration: 0s !important; }',
+    'make the Home banner zoom immediate in both directions without changing its transform');
   const barStyles = new Set();
   const makeBar = () => ({
     createElement() { return { ownerDocument: this, remove() { barStyles.delete(this); this.isConnected = false; } }; },
